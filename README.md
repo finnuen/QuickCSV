@@ -1,0 +1,48 @@
+# QuickCSV
+
+A plain CSV editor for Android: open a `.csv` file, type into the cells, and save it
+back. No account, no spreadsheet formulas, no import wizard — a table, four big buttons
+for rows and columns, and the file stays a normal CSV in phone storage.
+
+## What it does
+
+- Open an existing `.csv` from storage, or create one.
+- Edit cells in a scrolling table with a frozen row-number gutter and column letters.
+- **Save** and **Save as**, **Print** to a PDF through the system print dialog, **Share**
+  the current table as a `.csv`.
+- **Undo** and **Redo** over the last 100 changes.
+- Add and remove rows and columns with four deliberately large buttons at the bottom:
+  `+ Row`, `− Row`, `+ Col`, `− Col`. They act on the cell you last touched.
+- **Light**, **Dark** or **Follow system** appearance.
+- The sidebar lists every CSV the app has open. Each file has its own menu with
+  **Rename**, **Open in explorer** and **Delete**.
+- Files are real files in `QuickCSV` in phone storage, so a file manager can see them
+  and a backup picks them up. Without storage access the app falls back to its own
+  folder and says so.
+
+## Storage
+
+`/storage/emulated/0/QuickCSV/` — Android 11 and newer asks for *All files access*;
+Android 10 and older uses the normal storage permission. Denying it is not fatal: files
+then live under `Android/data/com.finnuen.quickcsv/files/QuickCSV/`, which other apps
+cannot easily browse, and the app offers a button to grant access later.
+
+## Build
+
+```
+build.bat
+```
+
+Ends with the path to `build\QuickCSV_v<version>.apk`. Requires JDK 21 (or `JAVA_HOME`
+pointing at one) and the Android SDK (`ANDROID_HOME`, default `E:\Android\Sdk`).
+The version lives in `version.txt`; the script bumps it, runs the unit tests and builds
+the release APK. `build.bat --keep-version` rebuilds the current version,
+`build.bat --version 1.4` sets it.
+
+## Requirements
+
+Android 8.0 (API 26) or newer. No Google services and no account.
+
+## License
+
+Apache License 2.0 — see [LICENSE](LICENSE).

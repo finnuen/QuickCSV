@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- /storage/emulated/0, so /QuickCSV and its files can be handed out -->
+    <external-path name="storage" path="." />
+    <!-- /storage/emulated/0/Android/data/<pkg>/files -->
+    <external-files-path name="app_files" path="." />
+    <!-- /data/data/<pkg>/files -->
+    <files-path name="internal_files" path="." />
+    <!-- the copy made for sharing -->
+    <cache-path name="share" path="share/" />
+</paths>
