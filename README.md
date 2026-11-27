@@ -1,4 +1,10 @@
+Direct download latest
+
+Android        :  https://github.com/finnuen/QuickCSV/releases/latest/download/QuickCSV.apk
+
 # QuickCSV
+
+![The QuickCSV sidebar and the table editor](docs/screenshot.png)
 
 A plain CSV editor for Android: open a `.csv` file, type into the cells, and save it
 back. No account, no spreadsheet formulas, no import wizard — a table, four big buttons
