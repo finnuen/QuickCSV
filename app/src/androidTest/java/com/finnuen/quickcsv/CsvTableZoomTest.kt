@@ -29,8 +29,11 @@ class CsvTableZoomTest {
           rows = listOf(listOf("one", "two"), listOf("three", "four")),
           focusedCell = null,
           zoom = zoom,
+          columnWidths = listOf(118f, 118f),
           onZoom = { zoom = it },
           onZoomFinished = {},
+          onColumnWidth = { _, _ -> },
+          onColumnWidthFinished = {},
           onCellChange = { _, _, _ -> },
           onCellFocus = { _, _ -> },
         )

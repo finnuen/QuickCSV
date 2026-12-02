@@ -54,6 +54,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private set
   var rows = mutableStateListOf<SnapshotStateList<String>>()
     private set
+
+  /** Column widths in dp at 1x, one per visible column; the table applies the zoom. */
+  val columnWidths = mutableStateListOf<Float>()
   var dirty by mutableStateOf(false)
     private set
   var undoCount by mutableIntStateOf(0)
@@ -152,12 +155,21 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   private fun loadDocument(parsed: List<MutableList<String>>, path: String) {
     rows.clear()
     parsed.forEach { rows.add(it.toMutableStateList()) }
+    resetColumnWidths(parsed.maxOfOrNull { it.size } ?: 0, prefs.readColumnWidths(path))
     currentPath = path
     prefs.lastPath = path
     savedSnapshot = snapshot()
     dirty = false
     clearHistory()
     remember(File(path))
+  }
+
+  private fun resetColumnWidths(count: Int, saved: List<Float>) {
+    columnWidths.clear()
+    repeat(count) { index ->
+      val width = saved.getOrNull(index) ?: DEFAULT_COLUMN_WIDTH
+      columnWidths.add(width.coerceIn(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH))
+    }
   }
 
   fun createFile(rawName: String) {
@@ -221,6 +233,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         return@launch
       }
       forget(path)
+      prefs.removeColumnWidths(path)
       if (path == currentPath) {
         currentPath = null
         rows.clear()
@@ -260,6 +273,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         }
         persistDocuments()
       }
+      prefs.renameColumnWidths(path, target.absolutePath)
       if (path == currentPath) {
         currentPath = target.absolutePath
         prefs.lastPath = target.absolutePath
@@ -373,7 +387,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val cols = columnCount
     val index = ((after ?: (cols - 1)) + 1).coerceIn(0, cols)
     rows.forEach { it.add(index, "") }
+    columnWidths.add(index.coerceIn(0, columnWidths.size), DEFAULT_COLUMN_WIDTH)
     dirty = true
+    commitColumnWidths()
   }
 
   fun removeColumn(index: Int) {
@@ -385,9 +401,30 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       rows.forEach { it[0] = "" }
     } else {
       rows.forEach { it.removeAt(target) }
+      if (target in columnWidths.indices) columnWidths.removeAt(target)
     }
     dirty = true
+    commitColumnWidths()
     send(UiEvent.Undoable(if (cols == 1) "Column cleared" else "Column ${columnName(target)} removed"))
+  }
+
+  // ---------------------------------------------------------------- column widths
+
+  fun resizeColumn(index: Int, deltaDp: Float) {
+    if (index !in columnWidths.indices) return
+    columnWidths[index] =
+      (columnWidths[index] + deltaDp).coerceIn(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
+  }
+
+  fun setColumnWidth(index: Int, widthDp: Float) {
+    if (index !in columnWidths.indices) return
+    columnWidths[index] = widthDp.coerceIn(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
+  }
+
+  /** Called when a drag or double tap finishes, not on every move. */
+  fun commitColumnWidths() {
+    val path = currentPath ?: return
+    prefs.writeColumnWidths(path, columnWidths.toList())
   }
 
   // ---------------------------------------------------------------- history
@@ -517,6 +554,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private const val NEW_FILE_CONTENT = ",,"
     private const val MIN_ZOOM = 0.75f
     private const val MAX_ZOOM = 2f
+
+    /** Column widths are visual only: the CSV never stores them. */
+    const val DEFAULT_COLUMN_WIDTH = 118f
+    const val MIN_COLUMN_WIDTH = 56f
+    const val MAX_COLUMN_WIDTH = 600f
 
     /** Column letters: A, B, … Z, AA, AB, … */
     fun columnName(index: Int): String {

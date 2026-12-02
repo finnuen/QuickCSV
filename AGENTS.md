@@ -26,6 +26,16 @@ gradlew.bat test                   unit tests (no device needed)
 gradlew.bat connectedDebugAndroidTest   UI tests, needs a device or emulator
 ```
 
+`connectedDebugAndroidTest` installs the debug APK on **every** attached device, and a
+phone carrying the release build rejects it because the signatures differ. Run it with a
+single device attached, or install both APKs on the test device and run the tests there:
+
+```
+adb -s emulator-5554 install -r app\build\outputs\apk\debug\app-debug.apk
+adb -s emulator-5554 install -r app\build\outputs\apk\androidTest\debug\app-debug-androidTest.apk
+adb -s emulator-5554 shell am instrument -w com.finnuen.quickcsv.test/androidx.test.runner.AndroidJUnitRunner
+```
+
 Install and launch on a connected device:
 
 ```
@@ -41,10 +51,10 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 | `app/src/main/java/com/finnuen/quickcsv/MainActivity.kt` | The one activity; `IncomingFile` carries a VIEW intent to the screen |
 | `data/CsvCodec.kt` | RFC 4180 parse and write. The only place CSV quoting is decided |
 | `data/CsvStore.kt` | The QuickCSV folder, name sanitising, unique names, read/write |
-| `data/Prefs.kt` | One SharedPreferences file: theme, open files JSON, last file, table zoom, last update check |
+| `data/Prefs.kt` | One SharedPreferences file: theme, open files JSON, last file, table zoom, column widths per file, last update check |
 | `data/StorageAccess.kt` | All-files / legacy storage checks and the settings intent |
 | `ui/QuickCsvScreen.kt` | The screen: top bar, overflow menu, bottom bar, dialogs wiring |
-| `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, pinch zoom, cell text fields |
+| `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, pinch zoom, per-column widths, cell text fields |
 | `ui/Sidebar.kt` | The drawer: Open file, Create new, the file list and its per-file menu |
 | `ui/Dialogs.kt` | Name, confirm, theme, unsaved-changes, about and update dialogs |
 | `ui/Theme.kt` | `ThemeMode` and the green light/dark Material 3 schemes |
@@ -86,6 +96,13 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
   by `commitZoom` when the fingers leave, not on every move.
 - File failures go through `AppLog.record` (logcat tag `QuickCSV` plus `quickcsv.log`).
   A new failure path needs that call, not a silent catch.
+- Column widths are visual only. They are stored in `Prefs` keyed by the absolute file
+  path, migrated on rename and removed on delete, and never written into the CSV: Save,
+  Save as and Share export cells only. Auto-fit measures at the 1x font size, because the
+  zoom scales the font and the width together.
+- The header divider's handle consumes only its own horizontal drag, so a drag elsewhere
+  on the header still scrolls the table. Double-tapping the handle fits the column to its
+  widest value (first 5000 rows, capped at `MAX_COLUMN_WIDTH`).
 
 ## Startup order
 

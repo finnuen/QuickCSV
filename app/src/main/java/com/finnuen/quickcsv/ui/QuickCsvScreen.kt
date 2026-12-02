@@ -356,8 +356,11 @@ fun QuickCsvScreen(
             rows = vm.rows,
             focusedCell = focusedCell,
             zoom = vm.zoom,
+            columnWidths = vm.columnWidths,
             onZoom = vm::applyZoom,
             onZoomFinished = vm::commitZoom,
+            onColumnWidth = vm::setColumnWidth,
+            onColumnWidthFinished = vm::commitColumnWidths,
             onCellChange = vm::setCell,
             onCellFocus = { cell, focused ->
               focusedCell = when {

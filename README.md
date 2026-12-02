@@ -19,6 +19,9 @@ for rows and columns, and the file stays a normal CSV in phone storage.
 - **Undo** and **Redo** for up to the last 100 changes.
 - **Pinch to zoom** the table — cells, row heights and text scale together, and the
   chosen size is remembered.
+- **Resize columns** — drag the divider on a column header to widen or narrow it, or
+  double-tap the divider to fit the column to its widest value. Widths are a view
+  setting, remembered per file, and are never written into the CSV.
 - Add and remove rows and columns with four deliberately large buttons at the bottom:
   `+ Row`, `− Row`, `+ Column`, `− Column`. They act on the cell you last touched.
 - **Light**, **Dark** or **Follow system** appearance.
