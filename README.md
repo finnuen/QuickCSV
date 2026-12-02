@@ -17,6 +17,8 @@ for rows and columns, and the file stays a normal CSV in phone storage.
 - **Save** and **Save as**, **Print** to a PDF through the system print dialog, **Share**
   the current table as a `.csv`.
 - **Undo** and **Redo** for up to the last 100 changes.
+- **Pinch to zoom** the table — cells, row heights and text scale together, and the
+  chosen size is remembered.
 - Add and remove rows and columns with four deliberately large buttons at the bottom:
   `+ Row`, `− Row`, `+ Column`, `− Column`. They act on the cell you last touched.
 - **Light**, **Dark** or **Follow system** appearance.
@@ -45,12 +47,13 @@ build.bat
 ```
 
 Ends with the path to `build\QuickCSV_v<version>.apk`. Requires JDK 21 (or `JAVA_HOME`
-pointing at one), the Android SDK (`ANDROID_HOME`, default `E:\Android\Sdk`) and the
-release keystore described in `keystore.properties` — a release must be signed with the
-same key as the one on GitHub. Without the key, `gradlew.bat assembleDebug` still builds
-a test APK. The version lives in `version.txt`; the script bumps it, runs the unit tests
-and builds the release APK. `build.bat --keep-version` rebuilds the current version,
-`build.bat --version 1.4` sets it.
+pointing at one), the Android SDK (`ANDROID_HOME`, default `E:\Android\Sdk`) and, for a
+release, the keystore described in `keystore.properties` — a release must be signed with
+the same key as the one on GitHub. A clone without the key still builds in one command:
+the script produces `build\QuickCSV_v<version>-debug.apk`, signed with the debug key for
+testing and named so it cannot be mistaken for the release. The version lives in
+`version.txt`; the script bumps it, runs the unit tests and builds the APK.
+`build.bat --keep-version` rebuilds the current version, `build.bat --version 1.4` sets it.
 
 ## Requirements
 

@@ -23,6 +23,11 @@ class Prefs(context: Context) {
     get() = sp.getLong(KEY_UPDATE, 0L)
     set(value) = sp.edit { putLong(KEY_UPDATE, value) }
 
+  /** Table scale from a pinch. 1 is the designed size. */
+  var zoom: Float
+    get() = sp.getFloat(KEY_ZOOM, 1f)
+    set(value) = sp.edit { putFloat(KEY_ZOOM, value) }
+
   fun readOpenFiles(): List<String> {
     val raw = sp.getString(KEY_FILES, null) ?: return emptyList()
     return runCatching {
@@ -42,5 +47,6 @@ class Prefs(context: Context) {
     const val KEY_FILES = "open_files"
     const val KEY_LAST = "last_path"
     const val KEY_UPDATE = "last_update_check"
+    const val KEY_ZOOM = "zoom"
   }
 }

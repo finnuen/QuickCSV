@@ -40,6 +40,7 @@ android {
     targetSdk = 36
     versionCode = appVersionCode
     versionName = appVersion
+    testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
   if (hasReleaseKey) {
@@ -98,5 +99,10 @@ dependencies {
   implementation(libs.androidx.compose.material3)
   implementation(libs.androidx.compose.material.icons.extended)
   debugImplementation(libs.androidx.compose.ui.tooling)
+  debugImplementation(libs.androidx.compose.ui.test.manifest)
   testImplementation(libs.junit)
+  androidTestImplementation(platform(libs.androidx.compose.bom))
+  androidTestImplementation(libs.androidx.compose.ui.test.junit4)
+  androidTestImplementation(libs.androidx.test.ext.junit)
+  androidTestImplementation(libs.androidx.test.runner)
 }

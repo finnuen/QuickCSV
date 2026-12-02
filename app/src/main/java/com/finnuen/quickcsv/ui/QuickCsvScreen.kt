@@ -355,6 +355,9 @@ fun QuickCsvScreen(
           CsvTable(
             rows = vm.rows,
             focusedCell = focusedCell,
+            zoom = vm.zoom,
+            onZoom = vm::applyZoom,
+            onZoomFinished = vm::commitZoom,
             onCellChange = vm::setCell,
             onCellFocus = { cell, focused ->
               focusedCell = when {

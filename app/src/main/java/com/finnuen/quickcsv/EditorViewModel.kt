@@ -3,6 +3,7 @@ package com.finnuen.quickcsv
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -16,6 +17,7 @@ import com.finnuen.quickcsv.data.CsvStore
 import com.finnuen.quickcsv.data.Prefs
 import com.finnuen.quickcsv.ui.ThemeMode
 import com.finnuen.quickcsv.update.UpdateCheck
+import com.finnuen.quickcsv.util.AppLog
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -63,6 +65,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   var usingPublicStorage by mutableStateOf(false)
     private set
   var updateInfo by mutableStateOf<UpdateInfo?>(null)
+    private set
+  var zoom by mutableFloatStateOf(prefs.zoom.coerceIn(MIN_ZOOM, MAX_ZOOM))
     private set
 
   val events = Channel<UiEvent>(Channel.BUFFERED)
@@ -131,10 +135,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     // The last tap wins: a slow read must not replace a file the user picked after it.
     openJob?.cancel()
     openJob = viewModelScope.launch {
-      val parsed = withContext(Dispatchers.IO) {
-        runCatching { CsvCodec.parse(CsvStore.read(File(path))) }.getOrNull()
+      val outcome = withContext(Dispatchers.IO) {
+        runCatching { CsvCodec.parse(CsvStore.read(File(path))) }
       }
+      val parsed = outcome.getOrNull()
       if (parsed == null) {
+        AppLog.record(getApplication(), "Open failed: $path", outcome.exceptionOrNull())
         forget(path)
         send(UiEvent.Message("Could not open ${File(path).name}"))
         return@launch
@@ -163,6 +169,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
           target
         } catch (e: Exception) {
           // Do not leave a half-made file behind when the folder is not writable.
+          AppLog.record(getApplication(), "Create failed: ${target.absolutePath}", e)
           target.delete()
           null
         }
@@ -186,6 +193,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
           input.use { source -> file.outputStream().use { source.copyTo(it) } }
           file
         } catch (e: Exception) {
+          AppLog.record(getApplication(), "Import failed: $uri -> ${file.absolutePath}", e)
           file.delete()
           null
         }
@@ -208,6 +216,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         runCatching { !file.exists() || file.delete() }.getOrDefault(false)
       }
       if (!deleted) {
+        AppLog.record(getApplication(), "Delete failed: $path")
         send(UiEvent.Message("Could not delete ${file.name}"))
         return@launch
       }
@@ -236,6 +245,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch {
       val moved = withContext(Dispatchers.IO) { file.renameTo(target) }
       if (!moved) {
+        AppLog.record(getApplication(), "Rename failed: $path -> ${target.absolutePath}")
         send(UiEvent.Message("Could not rename that file"))
         return@launch
       }
@@ -278,10 +288,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val captured = snapshot()
     val text = CsvCodec.write(captured)
     viewModelScope.launch {
-      val ok = withContext(Dispatchers.IO) {
-        runCatching { CsvStore.write(File(path), text) }.isSuccess
+      val outcome = withContext(Dispatchers.IO) {
+        runCatching { CsvStore.write(File(path), text) }
       }
-      if (ok) {
+      if (outcome.isSuccess) {
         savedSnapshot = captured
         dirty = !sameAsSaved(snapshot())
         val index = documents.indexOfFirst { it.path == path }
@@ -293,6 +303,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         send(UiEvent.Message("Saved ${File(path).name}"))
         after?.invoke()
       } else {
+        AppLog.record(getApplication(), "Save failed: $path", outcome.exceptionOrNull())
         send(UiEvent.Message("Could not save ${File(path).name}"))
       }
     }
@@ -301,14 +312,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   fun saveAs(uri: Uri) {
     val text = CsvCodec.write(rows.map { it.toList() })
     viewModelScope.launch {
-      val ok = withContext(Dispatchers.IO) {
+      val outcome = withContext(Dispatchers.IO) {
         runCatching {
           getApplication<Application>().contentResolver.openOutputStream(uri, "wt")?.use {
             it.write(text.toByteArray(Charsets.UTF_8))
           } ?: error("no output stream")
-        }.isSuccess
+        }
       }
-      send(UiEvent.Message(if (ok) "Saved a copy" else "Could not save a copy"))
+      if (outcome.isFailure) {
+        AppLog.record(getApplication(), "Save as failed: $uri", outcome.exceptionOrNull())
+      }
+      send(UiEvent.Message(if (outcome.isSuccess) "Saved a copy" else "Could not save a copy"))
     }
   }
 
@@ -449,6 +463,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     redoCount = redoStack.size
   }
 
+  // ---------------------------------------------------------------- zoom
+
+  fun applyZoom(value: Float) {
+    zoom = value.coerceIn(MIN_ZOOM, MAX_ZOOM)
+  }
+
+  /** Persist the pinch result once, when the fingers leave the screen. */
+  fun commitZoom() {
+    prefs.zoom = zoom
+  }
+
   // ---------------------------------------------------------------- theme
 
   fun setTheme(mode: ThemeMode) {
@@ -490,6 +515,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private const val HISTORY_LIMIT = 100
     private const val HISTORY_CELLS = 250_000
     private const val NEW_FILE_CONTENT = ",,"
+    private const val MIN_ZOOM = 0.75f
+    private const val MAX_ZOOM = 2f
 
     /** Column letters: A, B, … Z, AA, AB, … */
     fun columnName(index: Int): String {

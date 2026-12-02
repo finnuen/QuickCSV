@@ -8,20 +8,22 @@ access is missing.
 ## Build and run
 
 ```
-build.bat                          bump the version, test, build the release APK
+build.bat                          bump the version, test, build the APK
 build.bat --keep-version           rebuild the version in version.txt
 build.bat --version 1.4            set the version
 ```
 
-The APK lands in `build\QuickCSV_v<version>.apk`. Requires JDK 21, the Android SDK, and
-`keystore.properties` pointing at the release key; `build.bat` stops without it because a
-debug-signed release could never be updated over. The script defaults `JAVA_HOME` to
+With `keystore.properties` the APK lands in `build\QuickCSV_v<version>.apk` and is signed
+with the release key. Without it (a clean clone), the same command builds
+`build\QuickCSV_v<version>-debug.apk`, debug-signed and named so it cannot be mistaken for
+a release; a release still needs the key. The script defaults `JAVA_HOME` to
 `%LOCALAPPDATA%\Programs\jdk21` and `ANDROID_HOME` to `E:\Android\Sdk`. Gradle can be run
 directly:
 
 ```
 gradlew.bat assembleDebug          debug build, app\build\outputs\apk\debug
 gradlew.bat test                   unit tests (no device needed)
+gradlew.bat connectedDebugAndroidTest   UI tests, needs a device or emulator
 ```
 
 Install and launch on a connected device:
@@ -39,15 +41,16 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 | `app/src/main/java/com/finnuen/quickcsv/MainActivity.kt` | The one activity; `IncomingFile` carries a VIEW intent to the screen |
 | `data/CsvCodec.kt` | RFC 4180 parse and write. The only place CSV quoting is decided |
 | `data/CsvStore.kt` | The QuickCSV folder, name sanitising, unique names, read/write |
-| `data/Prefs.kt` | One SharedPreferences file: theme, open files JSON, last file, last update check |
+| `data/Prefs.kt` | One SharedPreferences file: theme, open files JSON, last file, table zoom, last update check |
 | `data/StorageAccess.kt` | All-files / legacy storage checks and the settings intent |
 | `ui/QuickCsvScreen.kt` | The screen: top bar, overflow menu, bottom bar, dialogs wiring |
-| `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, cell text fields |
+| `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, pinch zoom, cell text fields |
 | `ui/Sidebar.kt` | The drawer: Open file, Create new, the file list and its per-file menu |
 | `ui/Dialogs.kt` | Name, confirm, theme, unsaved-changes, about and update dialogs |
 | `ui/Theme.kt` | `ThemeMode` and the green light/dark Material 3 schemes |
 | `print/CsvPrintAdapter.kt` | PDF layout for the system print dialog |
 | `util/DocumentActions.kt` | Share, print, open-in-file-manager, open URL |
+| `util/AppLog.kt` | The failure log: logcat tag `QuickCSV` and the `quickcsv.log` file |
 | `update/UpdateCheck.kt` | GitHub newest release; compares versions numerically |
 | `res/xml/file_paths.xml` | What `FileProvider` may hand out: the QuickCSV folders and the share cache only |
 | `version.txt` | The version, written by `build.bat`. Never edit by hand |
@@ -74,7 +77,35 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 - The version shown in the title/drawer string comes from `BuildConfig.VERSION_NAME`,
   which Gradle reads from `version.txt`. Do not hardcode a version anywhere else.
 - `UpdateCheck` runs off the main thread and never reports a failure. A check must not
-  delay or block startup.
+  delay or block startup. It is the update mechanism: launch check at most daily, manual
+  check in About, numeric compare, open `releases/latest`. No self-download.
+- Pinch zoom is two fingers only. The detector sits on the table's Initial pass and
+  consumes only multi-touch changes, so a single finger still taps, types and scrolls; do
+  not start consuming one-finger events there.
+- The zoom is `Prefs.zoom`, clamped in `EditorViewModel.applyZoom` (0.75–2.0) and written
+  by `commitZoom` when the fingers leave, not on every move.
+- File failures go through `AppLog.record` (logcat tag `QuickCSV` plus `quickcsv.log`).
+  A new failure path needs that call, not a silent catch.
+
+## Startup order
+
+1. `MainActivity.onCreate` offers a VIEW intent as `IncomingFile` once per fresh creation.
+2. `EditorViewModel.init` probes the storage folder, loads the remembered file paths,
+   starts opening the last file on IO and fires the daily update check on IO.
+3. The theme comes from `Prefs`; the screen composes drawer, top bar and grid.
+4. The screen consumes the incoming file (behind the unsaved-changes guard) and draws it.
+
+## Diagnostics
+
+`AppLog.record` writes to logcat under the tag `QuickCSV` and appends to
+`quickcsv.log` in the app's external files folder:
+
+```
+adb shell cat /sdcard/Android/data/com.finnuen.quickcsv/files/quickcsv.log
+```
+
+It holds failures only and rotates at 64 KB. When external storage is absent it lands in
+`files/quickcsv.log` beside the app's private data.
 
 ## Recipes
 
