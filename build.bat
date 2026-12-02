@@ -24,6 +24,13 @@ if not exist "%ANDROID_HOME%\platform-tools\adb.exe" (
   echo [build] Android SDK not found at "%ANDROID_HOME%". Set ANDROID_HOME and run again.
   exit /b 1
 )
+if not exist "keystore.properties" (
+  echo [build] keystore.properties is missing.
+  echo [build] A release APK must be signed with this project's key: without it Gradle would
+  echo [build] fall back to the debug key, and that APK could never be updated over.
+  echo [build] For a test build run: gradlew.bat assembleDebug
+  exit /b 1
+)
 
 set "KEEP="
 set "WANTED="

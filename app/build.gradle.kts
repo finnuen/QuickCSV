@@ -8,15 +8,22 @@ plugins {
 
 // The version lives in version.txt at the repository root and is written by build.bat.
 // Every name the build produces (APK file name, versionName, versionCode) comes from it.
-val appVersion: String = rootProject.file("version.txt").readText().trim()
+// providers.fileContents registers the file as a configuration input, so changing it
+// invalidates the configuration cache instead of quietly reusing the old version.
+val appVersion: String =
+  providers.fileContents(rootProject.layout.projectDirectory.file("version.txt"))
+    .asText
+    .get()
+    .trim()
 private val versionParts = appVersion.split(".").map { it.toIntOrNull() ?: 0 }
 val appVersionCode: Int =
   versionParts.getOrElse(0) { 0 } * 10000 +
     versionParts.getOrElse(1) { 0 } * 100 +
     versionParts.getOrElse(2) { 0 }
 
-// Signing material is kept out of the repository. Without it the release build falls back
-// to the debug key, so a clean clone still builds in one command.
+// Signing material is kept out of the repository. Without it a release build falls back
+// to the debug key so a clone can still be tried out; build.bat refuses to produce a
+// shippable APK in that state, because a debug-signed release can never be updated over.
 val keystoreProps = Properties().apply {
   val file = rootProject.file("keystore.properties")
   if (file.exists()) file.inputStream().use { load(it) }

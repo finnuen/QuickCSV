@@ -73,6 +73,10 @@ object CsvCodec {
 
   /** Makes every row the same width, so the grid has a rectangle to draw. */
   fun normalise(rows: MutableList<MutableList<String>>) {
+    if (rows.isEmpty()) {
+      rows.add(mutableListOf(""))
+      return
+    }
     val width = rows.maxOfOrNull { it.size } ?: 0
     rows.forEach { row ->
       while (row.size < width) row.add("")

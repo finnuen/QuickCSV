@@ -116,41 +116,11 @@ public static class IconMaker
             }
             Color bg = n > 0 ? Color.FromArgb((int)(sr / n), (int)(sg / n), (int)(sb / n)) : Color.FromArgb(0x3D, 0xC1, 0x4F);
 
-            int[] sizes = { 48, 72, 96, 144, 192 };
-            string[] buckets = { "mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi" };
-            for (int i = 0; i < sizes.Length; i++)
-            {
-                string dir = Path.Combine(resDir, "mipmap-" + buckets[i]);
-                Directory.CreateDirectory(dir);
-                using (var icon = new Bitmap(sizes[i], sizes[i], PixelFormat.Format32bppArgb))
-                using (var g = Graphics.FromImage(icon))
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.SmoothingMode = SmoothingMode.HighQuality;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    g.DrawImage(bmp, new Rectangle(0, 0, sizes[i], sizes[i]));
-                    icon.Save(Path.Combine(dir, "ic_launcher.png"), ImageFormat.Png);
-                }
-
-                using (var icon = new Bitmap(sizes[i], sizes[i], PixelFormat.Format32bppArgb))
-                using (var g = Graphics.FromImage(icon))
-                {
-                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                    g.SmoothingMode = SmoothingMode.HighQuality;
-                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                    using (var path = new GraphicsPath())
-                    {
-                        path.AddEllipse(0, 0, sizes[i], sizes[i]);
-                        g.SetClip(path);
-                        g.DrawImage(bmp, new Rectangle(0, 0, sizes[i], sizes[i]));
-                    }
-                    icon.Save(Path.Combine(dir, "ic_launcher_round.png"), ImageFormat.Png);
-                }
-            }
-
             // Adaptive foreground: the wordmark alone, centred in the 108dp safe zone.
             // The lettering is lifted off its green plate so the plate's edge cannot show
-            // against the flat background layer.
+            // against the flat background layer. The launcher masks this layer itself,
+            // which is why no density-specific bitmap icons are produced: minSdk is 26,
+            // so every device that installs the app reads the adaptive icon.
             using (var text = new Bitmap(textRect.Width, textRect.Height, PixelFormat.Format32bppArgb))
             {
                 for (int y = 0; y < text.Height; y++)

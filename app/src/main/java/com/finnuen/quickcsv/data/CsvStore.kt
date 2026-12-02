@@ -3,6 +3,9 @@ package com.finnuen.quickcsv.data
 import android.content.Context
 import android.os.Environment
 import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 /**
  * Where the app's CSV files live.
@@ -24,10 +27,7 @@ object CsvStore {
 
   fun activeDir(context: Context): File {
     val pub = publicDir()
-    if (usable(pub)) {
-      pub.mkdirs()
-      return pub
-    }
+    if (usable(pub)) return pub
     val priv = privateDir(context)
     priv.mkdirs()
     return priv
@@ -69,12 +69,43 @@ object CsvStore {
     return candidate
   }
 
-  fun read(file: File): String = file.readText(Charsets.UTF_8)
-
-  fun write(file: File, text: String) {
-    file.parentFile?.mkdirs()
-    file.writeText(text, Charsets.UTF_8)
+  /**
+   * Reads a file as text: UTF-8, or UTF-16 when the file starts with a byte-order mark
+   * (some desktop tools still write that). The mark itself is dropped; a UTF-8 BOM is
+   * left for [CsvCodec.parse] to strip, which it already does.
+   */
+  fun read(file: File): String {
+    val bytes = file.readBytes()
+    if (bytes.size >= 2) {
+      if (bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
+        return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
+      }
+      if (bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
+        return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
+      }
+    }
+    return String(bytes, Charsets.UTF_8)
   }
 
-  fun isCsv(file: File): Boolean = file.isFile && file.name.lowercase().endsWith(".$EXTENSION")
+  /**
+   * Writes the file through a temporary neighbour and a rename, so a crash or a full
+   * disk cannot leave half a CSV where the old one was. The temporary file is hidden and
+   * always removed; a provider that refuses the replacement still gets an in-place write
+   * rather than a failed save.
+   */
+  fun write(file: File, text: String) {
+    val dir = file.absoluteFile.parentFile ?: throw IOException("No folder for ${file.name}")
+    if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create ${dir.absolutePath}")
+    val temp = File(dir, ".${file.name}.tmp")
+    try {
+      temp.writeText(text, Charsets.UTF_8)
+      try {
+        Files.move(temp.toPath(), file.toPath(), StandardCopyOption.REPLACE_EXISTING)
+      } catch (e: Exception) {
+        file.writeText(text, Charsets.UTF_8)
+      }
+    } finally {
+      if (temp.exists()) temp.delete()
+    }
+  }
 }

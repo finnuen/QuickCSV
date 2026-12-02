@@ -14,6 +14,20 @@
         android:maxSdkVersion="29" />
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- What the app asks the package manager to find: a file manager that shows folders,
+         and an app that can receive a CSV. Without these declarations Android 11+ would
+         report that nothing is installed. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="resource/folder" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SEND" />
+            <data android:mimeType="text/csv" />
+        </intent>
+    </queries>
+
     <application
         android:name=".QuickCsvApp"
         android:allowBackup="true"
@@ -27,6 +41,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

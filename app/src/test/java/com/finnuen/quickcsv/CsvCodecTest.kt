@@ -57,6 +57,38 @@ class CsvCodecTest {
   }
 
   @Test
+  fun aTrailingNewlineDoesNotAddARow() {
+    val rows = CsvCodec.parse("a,b\n")
+    assertEquals(1, rows.size)
+    assertEquals(listOf("a", "b"), rows[0])
+  }
+
+  @Test
+  fun blankLinesAreRows() {
+    val rows = CsvCodec.parse("a\n\nb")
+    assertEquals(3, rows.size)
+    assertEquals(listOf(""), rows[1])
+  }
+
+  @Test
+  fun normaliseTurnsAnEmptyListIntoOneCell() {
+    val rows = mutableListOf<MutableList<String>>()
+    CsvCodec.normalise(rows)
+    assertEquals(listOf(listOf("")), rows)
+  }
+
+  @Test
+  fun aCarriageReturnInAValueIsQuoted() {
+    assertEquals("\"two\rlines\"", CsvCodec.escape("two\rlines"))
+  }
+
+  @Test
+  fun anEmptyCellSurvivesARoundTrip() {
+    val original = listOf(listOf(""))
+    assertEquals(original, CsvCodec.parse(CsvCodec.write(original)))
+  }
+
+  @Test
   fun writesQuotesOnlyWhenNeeded() {
     assertEquals("plain,text", CsvCodec.write(listOf(listOf("plain", "text"))))
     assertEquals("\"a,b\",c", CsvCodec.write(listOf(listOf("a,b", "c"))))
@@ -82,6 +114,9 @@ class CsvCodecTest {
     assertEquals("AA", EditorViewModel.columnName(26))
     assertEquals("AB", EditorViewModel.columnName(27))
     assertEquals("BA", EditorViewModel.columnName(52))
+    assertEquals("ZZ", EditorViewModel.columnName(701))
+    assertEquals("AAA", EditorViewModel.columnName(702))
+    assertEquals("?", EditorViewModel.columnName(-1))
   }
 
   @Test

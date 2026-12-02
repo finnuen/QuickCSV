@@ -1,6 +1,7 @@
 package com.finnuen.quickcsv.data
 
 import android.content.Context
+import androidx.core.content.edit
 import com.finnuen.quickcsv.ui.ThemeMode
 import org.json.JSONArray
 
@@ -12,15 +13,15 @@ class Prefs(context: Context) {
   var themeMode: ThemeMode
     get() = runCatching { ThemeMode.valueOf(sp.getString(KEY_THEME, null) ?: "") }
       .getOrDefault(ThemeMode.SYSTEM)
-    set(value) = sp.edit().putString(KEY_THEME, value.name).apply()
+    set(value) = sp.edit { putString(KEY_THEME, value.name) }
 
   var lastPath: String?
     get() = sp.getString(KEY_LAST, null)
-    set(value) = sp.edit().putString(KEY_LAST, value).apply()
+    set(value) = sp.edit { putString(KEY_LAST, value) }
 
   var lastUpdateCheck: Long
     get() = sp.getLong(KEY_UPDATE, 0L)
-    set(value) = sp.edit().putLong(KEY_UPDATE, value).apply()
+    set(value) = sp.edit { putLong(KEY_UPDATE, value) }
 
   fun readOpenFiles(): List<String> {
     val raw = sp.getString(KEY_FILES, null) ?: return emptyList()
@@ -33,7 +34,7 @@ class Prefs(context: Context) {
   fun writeOpenFiles(paths: List<String>) {
     val array = JSONArray()
     paths.forEach { array.put(it) }
-    sp.edit().putString(KEY_FILES, array.toString()).apply()
+    sp.edit { putString(KEY_FILES, array.toString()) }
   }
 
   private companion object {

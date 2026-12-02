@@ -4,11 +4,14 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import com.finnuen.quickcsv.print.CsvPrintAdapter
 import java.io.File
 
@@ -45,15 +48,21 @@ object DocumentActions {
       clipData = ClipData.newRawUri(file.name, uri)
       addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     }
-    context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
-    true
+    if (context.hasTarget(intent)) {
+      context.startActivity(Intent.createChooser(intent, "Share ${file.name}"))
+      true
+    } else {
+      false
+    }
   }.getOrDefault(false)
 
   fun print(context: Context, name: String, rows: List<List<String>>): Boolean = runCatching {
     val manager = context.getSystemService(Context.PRINT_SERVICE) as PrintManager
+    // The print framework keeps the adapter past this activity's lifetime, and the PDF
+    // only needs resources, so hold the application context rather than the window.
     manager.print(
       name,
-      CsvPrintAdapter(context, name, rows),
+      CsvPrintAdapter(context.applicationContext, name, rows),
       PrintAttributes.Builder().build(),
     )
     true
@@ -72,7 +81,7 @@ object DocumentActions {
         setDataAndType(uri, "resource/folder")
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
       }
-      if (intent.resolveActivity(context.packageManager) == null) return false
+      if (!context.hasTarget(intent)) return false
       context.startActivity(Intent.createChooser(intent, "Open in"))
       true
     }.getOrDefault(false)
@@ -84,7 +93,22 @@ object DocumentActions {
   }
 
   fun openUrl(context: Context, url: String): Boolean = runCatching {
-    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
     true
   }.getOrDefault(false)
+
+  /**
+   * Whether an app is installed that can take this intent. Android 11 hides other apps
+   * unless the manifest declares the kinds of intent it asks about, which it does for the
+   * two below in `<queries>`.
+   */
+  private fun Context.hasTarget(intent: Intent): Boolean {
+    val matches = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+      packageManager.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
+    } else {
+      @Suppress("DEPRECATION")
+      packageManager.queryIntentActivities(intent, 0)
+    }
+    return matches.isNotEmpty()
+  }
 }

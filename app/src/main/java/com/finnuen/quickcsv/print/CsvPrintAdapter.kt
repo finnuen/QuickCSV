@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.pdf.PdfDocument
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -23,8 +22,15 @@ import kotlin.math.min
 class CsvPrintAdapter(
   private val context: Context,
   private val title: String,
-  private val data: List<List<String>>,
+  rawData: List<List<String>>,
 ) : PrintDocumentAdapter() {
+
+  /**
+   * A newline cannot be drawn by Canvas.drawText, and a printed cell has one line, so the
+   * cell is flattened once here rather than at every page.
+   */
+  private val data: List<List<String>> =
+    rawData.map { row -> row.map { cell -> cell.replace('\n', ' ').replace('\r', ' ') } }
 
   private var document: PrintedPdfDocument? = null
   private var layout: TableLayout? = null
@@ -84,12 +90,17 @@ class CsvPrintAdapter(
       }
       FileOutputStream(destination.fileDescriptor).use { pdf.writeTo(it) }
       callback?.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+      // The document is closed in onFinish, not here: the framework may ask for another
+      // write and will call onFinish when the job is done.
     } catch (e: Exception) {
       callback?.onWriteFailed(e.message)
-    } finally {
-      pdf.close()
-      document = null
     }
+  }
+
+  override fun onFinish() {
+    document?.close()
+    document = null
+    layout = null
   }
 
   private class TableLayout(

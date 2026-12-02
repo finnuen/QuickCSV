@@ -16,15 +16,16 @@ for rows and columns, and the file stays a normal CSV in phone storage.
 - Edit cells in a scrolling table with a frozen row-number gutter and column letters.
 - **Save** and **Save as**, **Print** to a PDF through the system print dialog, **Share**
   the current table as a `.csv`.
-- **Undo** and **Redo** over the last 100 changes.
+- **Undo** and **Redo** for up to the last 100 changes.
 - Add and remove rows and columns with four deliberately large buttons at the bottom:
-  `+ Row`, `− Row`, `+ Col`, `− Col`. They act on the cell you last touched.
+  `+ Row`, `− Row`, `+ Column`, `− Column`. They act on the cell you last touched.
 - **Light**, **Dark** or **Follow system** appearance.
 - The sidebar lists every CSV the app has open. Each file has its own menu with
   **Rename**, **Open in explorer** and **Delete**.
 - Files are real files in `QuickCSV` in phone storage, so a file manager can see them
   and a backup picks them up. Without storage access the app falls back to its own
   folder and says so.
+- Checks GitHub for a newer release once a day, and from About on demand.
 
 ## Storage
 
@@ -33,6 +34,10 @@ Android 10 and older uses the normal storage permission. Denying it is not fatal
 then live under `Android/data/com.finnuen.quickcsv/files/QuickCSV/`, which other apps
 cannot easily browse, and the app offers a button to grant access later.
 
+Files are read as UTF-8; a UTF-16 file that starts with a byte-order mark is read too.
+Saving always writes UTF-8 without a BOM and with `\n` line endings, and a save replaces
+the file through a temporary neighbour so a crash cannot leave half a table behind.
+
 ## Build
 
 ```
@@ -40,9 +45,11 @@ build.bat
 ```
 
 Ends with the path to `build\QuickCSV_v<version>.apk`. Requires JDK 21 (or `JAVA_HOME`
-pointing at one) and the Android SDK (`ANDROID_HOME`, default `E:\Android\Sdk`).
-The version lives in `version.txt`; the script bumps it, runs the unit tests and builds
-the release APK. `build.bat --keep-version` rebuilds the current version,
+pointing at one), the Android SDK (`ANDROID_HOME`, default `E:\Android\Sdk`) and the
+release keystore described in `keystore.properties` — a release must be signed with the
+same key as the one on GitHub. Without the key, `gradlew.bat assembleDebug` still builds
+a test APK. The version lives in `version.txt`; the script bumps it, runs the unit tests
+and builds the release APK. `build.bat --keep-version` rebuilds the current version,
 `build.bat --version 1.4` sets it.
 
 ## Requirements

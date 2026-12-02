@@ -1,6 +1,7 @@
 package com.finnuen.quickcsv.ui
 
 import android.Manifest
+import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,7 +33,7 @@ import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.LightMode
-import androidx.compose.material.icons.outlined.NoteAdd
+import androidx.compose.material.icons.automirrored.outlined.NoteAdd
 import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.SaveAs
@@ -75,10 +76,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.finnuen.quickcsv.BuildConfig
 import com.finnuen.quickcsv.Cell
 import com.finnuen.quickcsv.CsvFileItem
 import com.finnuen.quickcsv.EditorViewModel
+import com.finnuen.quickcsv.IncomingFile
 import com.finnuen.quickcsv.UiEvent
 import com.finnuen.quickcsv.data.StorageAccess
 import com.finnuen.quickcsv.util.DocumentActions
@@ -92,10 +96,11 @@ private const val DOWNLOAD_URL = "$REPO_URL/releases/latest"
 @Composable
 fun QuickCsvScreen(
   vm: EditorViewModel,
-  pendingUri: State<android.net.Uri?>,
-  onUriConsumed: () -> Unit,
+  incomingFile: State<IncomingFile?>,
+  onIncomingConsumed: () -> Unit,
 ) {
   val context = LocalContext.current
+  val activity = context as? Activity
   val scope = rememberCoroutineScope()
   val drawerState = rememberDrawerState(DrawerValue.Closed)
   val snackbarHost = remember { SnackbarHostState() }
@@ -110,15 +115,6 @@ fun QuickCsvScreen(
   var deleteTarget by remember { mutableStateOf<CsvFileItem?>(null) }
   var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
-  val openPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-    if (uri != null) {
-      vm.importFile(uri, DocumentActions.displayName(context, uri))
-    }
-  }
-  val saveAsPicker =
-    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
-      if (uri != null) vm.saveAs(uri)
-    }
   val storagePermission =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
       vm.refreshStorage()
@@ -127,8 +123,10 @@ fun QuickCsvScreen(
   fun requestStorage() {
     if (StorageAccess.usesRuntimePermission()) {
       storagePermission.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
-    } else {
-      StorageAccess.openSettings(context)
+    } else if (!StorageAccess.openSettings(context)) {
+      scope.launch {
+        snackbarHost.showSnackbar("Open Settings > Apps > QuickCSV to allow storage access")
+      }
     }
   }
 
@@ -136,6 +134,17 @@ fun QuickCsvScreen(
   fun guard(action: () -> Unit) {
     if (vm.dirty) pendingAction = action else action()
   }
+
+  val openPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+    if (uri != null) {
+      val name = DocumentActions.displayName(context, uri)
+      guard { vm.importFile(uri, name) }
+    }
+  }
+  val saveAsPicker =
+    rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
+      if (uri != null) vm.saveAs(uri)
+    }
 
   fun share() {
     if (!DocumentActions.share(context, vm.currentName, vm.csvText())) {
@@ -147,6 +156,20 @@ fun QuickCsvScreen(
     if (!DocumentActions.print(context, vm.currentName, vm.rows.map { it.toList() })) {
       scope.launch { snackbarHost.showSnackbar("No print service is available") }
     }
+  }
+
+  fun openLink(url: String) {
+    if (!DocumentActions.openUrl(context, url)) {
+      scope.launch { snackbarHost.showSnackbar("No app can open that link") }
+    }
+  }
+
+  /** Applies a row or column change to the focused cell, then lets go of the keyboard. */
+  fun editAtFocusedCell(change: (Cell?) -> Unit) {
+    val target = focusedCell
+    focusedCell = null
+    focusManager.clearFocus()
+    change(target)
   }
 
   LaunchedEffect(Unit) {
@@ -169,19 +192,31 @@ fun QuickCsvScreen(
     if (drawerState.isOpen) vm.refreshStorage()
   }
 
-  val incoming = pendingUri.value
+  // A highlight belongs to the document it was put on, not to the same cell number in
+  // the document that replaces it.
+  LaunchedEffect(vm.currentPath) {
+    focusedCell = null
+    focusManager.clearFocus()
+  }
+
+  // Coming back from the storage settings or a picker can change what is reachable.
+  LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+    vm.refreshStorage()
+  }
+
+  val incoming = incomingFile.value
   LaunchedEffect(incoming) {
-    if (incoming != null) {
-      vm.importFile(incoming, DocumentActions.displayName(context, incoming))
-      onUriConsumed()
-    }
+    val file = incoming ?: return@LaunchedEffect
+    val name = DocumentActions.displayName(context, file.uri)
+    onIncomingConsumed()
+    guard { vm.importFile(file.uri, name) }
   }
 
   BackHandler {
     when {
       drawerState.isOpen -> scope.launch { drawerState.close() }
-      vm.dirty -> pendingAction = { (context as? android.app.Activity)?.finish() }
-      else -> (context as? android.app.Activity)?.finish()
+      vm.dirty -> pendingAction = { activity?.finish() }
+      else -> activity?.finish()
     }
   }
 
@@ -293,11 +328,14 @@ fun QuickCsvScreen(
       bottomBar = {
         if (vm.currentPath != null) {
           EditorBar(
-            enabled = true,
-            onAddRow = { vm.addRow(focusedCell?.row) },
-            onRemoveRow = { vm.removeRow(focusedCell?.row ?: vm.rows.lastIndex) },
-            onAddColumn = { vm.addColumn(focusedCell?.col) },
-            onRemoveColumn = { vm.removeColumn(focusedCell?.col ?: (vm.columnCount - 1)) },
+            onAddRow = { editAtFocusedCell { vm.addRow(it?.row) } },
+            onRemoveRow = {
+              editAtFocusedCell { vm.removeRow(it?.row ?: vm.rows.lastIndex) }
+            },
+            onAddColumn = { editAtFocusedCell { vm.addColumn(it?.col) } },
+            onRemoveColumn = {
+              editAtFocusedCell { vm.removeColumn(it?.col ?: (vm.columnCount - 1)) }
+            },
           )
         }
       },
@@ -342,7 +380,7 @@ fun QuickCsvScreen(
       onDismiss = { showCreate = false },
       onConfirm = { name ->
         showCreate = false
-        vm.createFile(name)
+        guard { vm.createFile(name) }
       },
     )
   }
@@ -377,10 +415,7 @@ fun QuickCsvScreen(
   if (showTheme) {
     ThemeDialog(
       current = vm.themeMode,
-      onPick = { mode ->
-        vm.setTheme(mode)
-        showTheme = false
-      },
+      onPick = { mode -> vm.setTheme(mode) },
       onDismiss = { showTheme = false },
     )
   }
@@ -392,7 +427,7 @@ fun QuickCsvScreen(
         showAbout = false
         vm.checkForUpdates(manual = true)
       },
-      onOpenRepository = { DocumentActions.openUrl(context, REPO_URL) },
+      onOpenRepository = { openLink(REPO_URL) },
       onDismiss = { showAbout = false },
     )
   }
@@ -402,7 +437,7 @@ fun QuickCsvScreen(
       info = info,
       onOpen = {
         vm.dismissUpdate()
-        DocumentActions.openUrl(context, DOWNLOAD_URL)
+        openLink(DOWNLOAD_URL)
       },
       onDismiss = { vm.dismissUpdate() },
     )
@@ -458,7 +493,6 @@ private fun themeIcon(mode: ThemeMode): ImageVector = when (mode) {
  */
 @Composable
 private fun EditorBar(
-  enabled: Boolean,
   onAddRow: () -> Unit,
   onRemoveRow: () -> Unit,
   onAddColumn: () -> Unit,
@@ -472,17 +506,16 @@ private fun EditorBar(
         .padding(horizontal = 10.dp, vertical = 8.dp),
     ) {
       Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        EditButton("Row", Icons.Filled.Add, "Add row", enabled, Modifier.weight(1f), onAddRow)
-        EditButton("Row", Icons.Filled.Remove, "Remove row", enabled, Modifier.weight(1f), onRemoveRow)
+        EditButton("Row", Icons.Filled.Add, "Add row", Modifier.weight(1f), onAddRow)
+        EditButton("Row", Icons.Filled.Remove, "Remove row", Modifier.weight(1f), onRemoveRow)
       }
       Spacer(Modifier.width(18.dp))
       Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        EditButton("Column", Icons.Filled.Add, "Add column", enabled, Modifier.weight(1f), onAddColumn)
+        EditButton("Column", Icons.Filled.Add, "Add column", Modifier.weight(1f), onAddColumn)
         EditButton(
           "Column",
           Icons.Filled.Remove,
           "Remove column",
-          enabled,
           Modifier.weight(1f),
           onRemoveColumn,
         )
@@ -496,7 +529,6 @@ private fun EditButton(
   label: String,
   icon: ImageVector,
   description: String,
-  enabled: Boolean,
   modifier: Modifier,
   onClick: () -> Unit,
 ) {
@@ -505,23 +537,24 @@ private fun EditButton(
     modifier
       .height(58.dp)
       .clip(RoundedCornerShape(16.dp))
-      .background(if (enabled) colors.surfaceContainerHighest else colors.surfaceContainerHigh)
-      .clickable(enabled = enabled, onClickLabel = description, onClick = onClick),
+      .background(colors.surfaceContainerHighest)
+      .clickable(onClickLabel = description, onClick = onClick),
     horizontalAlignment = Alignment.CenterHorizontally,
     verticalArrangement = Arrangement.Center,
   ) {
     Icon(
       icon,
       contentDescription = description,
-      tint = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+      tint = colors.onSurface,
       modifier = Modifier.size(24.dp),
     )
     Spacer(Modifier.height(2.dp))
     Text(
       label,
       style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-      color = if (enabled) colors.onSurface else colors.onSurfaceVariant.copy(alpha = 0.4f),
+      color = colors.onSurface,
       maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
     )
   }
 }
@@ -550,7 +583,7 @@ private fun EmptyState(onCreate: () -> Unit, onOpen: () -> Unit, modifier: Modif
     )
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
       Button(onClick = onCreate) {
-        Icon(Icons.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
+        Icon(Icons.AutoMirrored.Outlined.NoteAdd, contentDescription = null, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
         Text("Create new")
       }
@@ -562,5 +595,3 @@ private fun EmptyState(onCreate: () -> Unit, onOpen: () -> Unit, modifier: Modif
     }
   }
 }
-
-/** Keeps the unused-import checker honest about Context. */

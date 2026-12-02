@@ -11,22 +11,31 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.finnuen.quickcsv.ui.QuickCsvScreen
 import com.finnuen.quickcsv.ui.QuickCsvTheme
 
+/**
+ * A file another app asked QuickCSV to open. The token makes two requests for the same
+ * URI two different events, so opening the same file twice still imports it twice.
+ */
+data class IncomingFile(val uri: Uri, val token: Long)
+
 class MainActivity : ComponentActivity() {
 
   /** A file handed to the app by another app, waiting to be imported. */
-  private val pendingUri = mutableStateOf<Uri?>(null)
+  private val incoming = mutableStateOf<IncomingFile?>(null)
+  private var incomingToken = 0L
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     enableEdgeToEdge()
-    pendingUri.value = intent?.data
+    // A recreation keeps the intent; offering it again would import a second copy of a
+    // file that was already imported before the rotation.
+    if (savedInstanceState == null) offer(intent)
     setContent {
       val vm: EditorViewModel = viewModel()
       QuickCsvTheme(mode = vm.themeMode) {
         QuickCsvScreen(
           vm = vm,
-          pendingUri = pendingUri,
-          onUriConsumed = { pendingUri.value = null },
+          incomingFile = incoming,
+          onIncomingConsumed = { incoming.value = null },
         )
       }
     }
@@ -35,6 +44,11 @@ class MainActivity : ComponentActivity() {
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
-    pendingUri.value = intent.data
+    offer(intent)
+  }
+
+  private fun offer(intent: Intent?) {
+    val uri = intent?.data ?: return
+    incoming.value = IncomingFile(uri, ++incomingToken)
   }
 }

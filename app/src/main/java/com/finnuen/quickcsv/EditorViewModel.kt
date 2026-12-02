@@ -3,6 +3,7 @@ package com.finnuen.quickcsv
 import android.app.Application
 import android.net.Uri
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -17,6 +18,7 @@ import com.finnuen.quickcsv.ui.ThemeMode
 import com.finnuen.quickcsv.update.UpdateCheck
 import java.io.File
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,9 +54,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     private set
   var dirty by mutableStateOf(false)
     private set
-  var undoCount by mutableStateOf(0)
+  var undoCount by mutableIntStateOf(0)
     private set
-  var redoCount by mutableStateOf(0)
+  var redoCount by mutableIntStateOf(0)
     private set
   var storageDir by mutableStateOf(CsvStore.publicDir())
     private set
@@ -67,7 +69,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   private val undoStack = ArrayDeque<List<List<String>>>()
   private val redoStack = ArrayDeque<List<List<String>>>()
+  private var undoCells = 0
   private var lastEdited: Cell? = null
+  private var openJob: Job? = null
 
   /** What is on disk. Undoing back to it clears the unsaved marker. */
   private var savedSnapshot: List<List<String>> = listOf(listOf(""))
@@ -124,7 +128,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   fun openFile(path: String) {
     if (path == currentPath && rows.isNotEmpty()) return
-    viewModelScope.launch {
+    // The last tap wins: a slow read must not replace a file the user picked after it.
+    openJob?.cancel()
+    openJob = viewModelScope.launch {
       val parsed = withContext(Dispatchers.IO) {
         runCatching { CsvCodec.parse(CsvStore.read(File(path))) }.getOrNull()
       }
@@ -152,8 +158,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     viewModelScope.launch {
       val file = withContext(Dispatchers.IO) {
         val target = CsvStore.uniqueFile(storageDir, rawName)
-        CsvStore.write(target, NEW_FILE_CONTENT)
-        target
+        try {
+          CsvStore.write(target, NEW_FILE_CONTENT)
+          target
+        } catch (e: Exception) {
+          // Do not leave a half-made file behind when the folder is not writable.
+          target.delete()
+          null
+        }
+      }
+      if (file == null) {
+        send(UiEvent.Message("Could not create that file"))
+        return@launch
       }
       loadDocument(CsvCodec.parse(NEW_FILE_CONTENT), file.absolutePath)
       send(UiEvent.Message("Created ${file.name}"))
@@ -163,17 +179,23 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   fun importFile(uri: Uri, displayName: String?) {
     viewModelScope.launch {
       val target = withContext(Dispatchers.IO) {
-        runCatching {
-          val file = CsvStore.uniqueFile(storageDir, displayName ?: "imported")
+        val file = CsvStore.uniqueFile(storageDir, displayName ?: "imported")
+        try {
           val input = getApplication<Application>().contentResolver.openInputStream(uri)
             ?: error("no input stream")
           input.use { source -> file.outputStream().use { source.copyTo(it) } }
           file
-        }.getOrNull()
+        } catch (e: Exception) {
+          file.delete()
+          null
+        }
       }
       if (target == null) {
         send(UiEvent.Message("Could not read that file"))
       } else {
+        // List the copy before opening it: whichever open finishes last wins, and the
+        // earlier copy must not become an orphan the sidebar never shows.
+        remember(target)
         openFile(target.absolutePath)
       }
     }
@@ -181,17 +203,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   fun deleteFile(path: String) {
     viewModelScope.launch {
-      withContext(Dispatchers.IO) { File(path).delete() }
-      val name = File(path).name
+      val file = File(path)
+      val deleted = withContext(Dispatchers.IO) {
+        runCatching { !file.exists() || file.delete() }.getOrDefault(false)
+      }
+      if (!deleted) {
+        send(UiEvent.Message("Could not delete ${file.name}"))
+        return@launch
+      }
       forget(path)
       if (path == currentPath) {
         currentPath = null
         rows.clear()
         dirty = false
         clearHistory()
+        if (prefs.lastPath == path) prefs.lastPath = null
         documents.firstOrNull()?.let { openFile(it.path) }
       }
-      send(UiEvent.Message("Deleted $name"))
+      send(UiEvent.Message("Deleted ${file.name}"))
     }
   }
 
@@ -213,7 +242,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       val index = documents.indexOfFirst { it.path == path }
       if (index >= 0) {
         documents = documents.toMutableList().also {
-          it[index] = it[index].copy(path = target.absolutePath, name = target.name)
+          it[index] = it[index].copy(
+            path = target.absolutePath,
+            name = target.name,
+            modified = target.lastModified(),
+          )
         }
         persistDocuments()
       }
@@ -347,15 +380,31 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun snapshot(): List<List<String>> = rows.map { it.toList() }
 
+  private fun cellsOf(snapshot: List<List<String>>): Int = snapshot.sumOf { it.size }
+
   private fun pushUndo() {
-    undoStack.addLast(snapshot())
-    while (undoStack.size > HISTORY_LIMIT) undoStack.removeFirst()
+    val snap = snapshot()
+    undoStack.addLast(snap)
+    undoCells += cellsOf(snap)
+    trimUndo()
     redoStack.clear()
     publishHistory()
   }
 
+  /**
+   * Bounds the history by changes and by cells. A few snapshots of a very large sheet cost
+   * more memory than a hundred of a small one, so the oldest are dropped first; the newest
+   * snapshot is always kept, because without it the edit could not be undone at all.
+   */
+  private fun trimUndo() {
+    while (undoStack.size > 1 && (undoStack.size > HISTORY_LIMIT || undoCells > HISTORY_CELLS)) {
+      undoCells -= cellsOf(undoStack.removeFirst())
+    }
+  }
+
   fun undo() {
     val previous = undoStack.removeLastOrNull() ?: return
+    undoCells -= cellsOf(previous)
     redoStack.addLast(snapshot())
     restore(previous)
     publishHistory()
@@ -363,7 +412,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   fun redo() {
     val next = redoStack.removeLastOrNull() ?: return
-    undoStack.addLast(snapshot())
+    val current = snapshot()
+    undoStack.addLast(current)
+    undoCells += cellsOf(current)
+    trimUndo()
     restore(next)
     publishHistory()
   }
@@ -387,6 +439,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   private fun clearHistory() {
     undoStack.clear()
     redoStack.clear()
+    undoCells = 0
     lastEdited = null
     publishHistory()
   }
@@ -410,7 +463,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       val latest = withContext(Dispatchers.IO) { UpdateCheck.latestVersion() }
       prefs.lastUpdateCheck = System.currentTimeMillis()
       when {
-        latest == null -> if (manual) send(UiEvent.Message("Could not reach GitHub"))
+        latest == null -> if (manual) send(UiEvent.Message("Could not check for updates"))
         UpdateCheck.isNewer(latest, BuildConfig.VERSION_NAME) ->
           updateInfo = UpdateInfo(BuildConfig.VERSION_NAME, latest)
         manual -> send(UiEvent.Message("QuickCSV ${BuildConfig.VERSION_NAME} is the newest version"))
@@ -435,10 +488,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   companion object {
     private const val HISTORY_LIMIT = 100
+    private const val HISTORY_CELLS = 250_000
     private const val NEW_FILE_CONTENT = ",,"
 
     /** Column letters: A, B, … Z, AA, AB, … */
     fun columnName(index: Int): String {
+      if (index < 0) return "?"
       var n = index
       val builder = StringBuilder()
       while (true) {
