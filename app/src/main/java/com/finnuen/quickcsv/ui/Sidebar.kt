@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -22,6 +23,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PlaylistRemove
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -62,6 +64,8 @@ fun QuickCsvDrawer(
   onSelect: (String) -> Unit,
   onRename: (CsvFileItem) -> Unit,
   onDelete: (CsvFileItem) -> Unit,
+  onRemoveFromList: (CsvFileItem) -> Unit,
+  onClearList: () -> Unit,
   onReveal: (CsvFileItem) -> Unit,
   onGrantStorage: () -> Unit,
 ) {
@@ -111,12 +115,24 @@ fun QuickCsvDrawer(
 
       HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp))
 
-      Text(
-        "OPENED FILES",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 28.dp, bottom = 6.dp),
-      )
+      Row(
+        Modifier.fillMaxWidth().padding(start = 28.dp, end = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(
+          "OPENED FILES",
+          style = MaterialTheme.typography.labelSmall,
+          color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        TextButton(
+          onClick = onClearList,
+          enabled = documents.isNotEmpty(),
+          contentPadding = PaddingValues(horizontal = 8.dp),
+        ) {
+          Text("Clear list", style = MaterialTheme.typography.labelSmall)
+        }
+      }
 
       LazyColumn(Modifier.weight(1f)) {
         if (documents.isEmpty()) {
@@ -136,6 +152,7 @@ fun QuickCsvDrawer(
             onSelect = { onSelect(document.path) },
             onRename = { onRename(document) },
             onDelete = { onDelete(document) },
+            onRemoveFromList = { onRemoveFromList(document) },
             onReveal = { onReveal(document) },
           )
         }
@@ -171,6 +188,7 @@ private fun FileRow(
   onSelect: () -> Unit,
   onRename: () -> Unit,
   onDelete: () -> Unit,
+  onRemoveFromList: () -> Unit,
   onReveal: () -> Unit,
 ) {
   var menuOpen by remember { mutableStateOf(false) }
@@ -228,6 +246,11 @@ private fun FileRow(
           text = { Text("Open in explorer") },
           leadingIcon = { Icon(Icons.Outlined.FolderOpen, contentDescription = null) },
           onClick = { menuOpen = false; onReveal() },
+        )
+        DropdownMenuItem(
+          text = { Text("Remove from list") },
+          leadingIcon = { Icon(Icons.Outlined.PlaylistRemove, contentDescription = null) },
+          onClick = { menuOpen = false; onRemoveFromList() },
         )
         HorizontalDivider()
         DropdownMenuItem(

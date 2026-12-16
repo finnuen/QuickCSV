@@ -31,7 +31,9 @@ for rows and columns, and the file stays a normal CSV in phone storage.
   `+ Row`, `− Row`, `+ Column`, `− Column`. They act on the cell you last touched.
 - **Light**, **Dark** or **Follow system** appearance.
 - The sidebar lists every CSV the app has open. Each file has its own menu with
-  **Rename**, **Open in explorer** and **Delete**.
+  **Rename**, **Open in explorer**, **Remove from list** and **Delete**; **Clear list**
+  above the list empties it without deleting any file. Removing an unsaved file, or
+  clearing a list that contains one, asks for confirmation first.
 - Files are real files in `QuickCSV` in phone storage, so a file manager can see them
   and a backup picks them up. Without storage access the app falls back to its own
   folder and says so.

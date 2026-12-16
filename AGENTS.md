@@ -69,7 +69,7 @@ say so.
 | `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, pinch zoom, per-column widths, cell text fields |
 | `ui/PlainEditor.kt` | The raw-text editor for plain mode: line-number gutter, wrap switch, monospace, autocorrect off |
 | `ui/Sidebar.kt` | The drawer: Open file, Create new, the file list and its per-file menu |
-| `ui/Dialogs.kt` | Name, confirm, theme, unsaved-changes, about and update dialogs |
+| `ui/Dialogs.kt` | Name, confirm, remove-list warning, theme, unsaved-changes, about and update dialogs |
 | `ui/Theme.kt` | `ThemeMode` and the green light/dark Material 3 schemes |
 | `print/CsvPrintAdapter.kt` | PDF layout for the system print dialog |
 | `util/DocumentActions.kt` | Share, print, open-in-file-manager, open URL |
@@ -88,6 +88,10 @@ say so.
   would then leave half a table where the old one was.
 - Every file the app manages is a real path. The sidebar list is only paths, stored in
   `Prefs`; a path that no longer exists is dropped on the next load.
+- `Remove from list` and `Clear list` only forget paths (`removeFromList`/`clearList`);
+  they never delete files or stored column widths. Removing the open document closes it
+  and opens the next listed file; the UI warns first (`RemoveListWarningDialog`, listing
+  the unsaved files) when the open document has unsaved edits, which are then discarded.
 - Editing a cell marks the document unsaved; saving clears it. Leaving the app, opening
   another file, creating one or importing one with unsaved changes asks first
   (`LeaveDialog` in `QuickCsvScreen`), and the action runs only after the save succeeded.

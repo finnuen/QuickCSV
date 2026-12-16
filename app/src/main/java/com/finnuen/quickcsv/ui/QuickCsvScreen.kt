@@ -119,6 +119,8 @@ fun QuickCsvScreen(
   var showAbout by remember { mutableStateOf(false) }
   var renameTarget by remember { mutableStateOf<CsvFileItem?>(null) }
   var deleteTarget by remember { mutableStateOf<CsvFileItem?>(null) }
+  var removeListTarget by remember { mutableStateOf<CsvFileItem?>(null) }
+  var clearListUnsaved by remember { mutableStateOf<List<String>?>(null) }
   var pendingAction by remember { mutableStateOf<(() -> Unit)?>(null) }
 
   val storagePermission =
@@ -251,6 +253,24 @@ fun QuickCsvScreen(
         },
         onRename = { renameTarget = it },
         onDelete = { deleteTarget = it },
+        onRemoveFromList = { item ->
+          // Only the open document can hold unsaved edits; the others are files on disk.
+          if (item.path == vm.currentPath && vm.dirty) {
+            removeListTarget = item
+          } else {
+            vm.removeFromList(item.path)
+          }
+        },
+        onClearList = {
+          val unsaved =
+            if (vm.dirty && vm.currentPath != null) listOf(vm.currentName) else emptyList()
+          if (unsaved.isEmpty()) {
+            vm.clearList()
+            scope.launch { drawerState.close() }
+          } else {
+            clearListUnsaved = unsaved
+          }
+        },
         onReveal = { item ->
           scope.launch { drawerState.close() }
           if (!DocumentActions.reveal(context, File(item.path))) {
@@ -462,6 +482,33 @@ fun QuickCsvScreen(
       onConfirm = {
         deleteTarget = null
         vm.deleteFile(document.path)
+      },
+    )
+  }
+
+  removeListTarget?.let { document ->
+    RemoveListWarningDialog(
+      title = "Remove from list?",
+      message = "This file has unsaved changes. Removing it from the list discards them; the file on disk is not deleted.",
+      files = listOf(document.name),
+      onDismiss = { removeListTarget = null },
+      onConfirm = {
+        removeListTarget = null
+        vm.removeFromList(document.path)
+      },
+    )
+  }
+
+  clearListUnsaved?.let { unsaved ->
+    RemoveListWarningDialog(
+      title = "Clear list?",
+      message = "These files have unsaved changes. Clearing the list discards them; the files on disk are not deleted.",
+      files = unsaved,
+      onDismiss = { clearListUnsaved = null },
+      onConfirm = {
+        clearListUnsaved = null
+        vm.clearList()
+        scope.launch { drawerState.close() }
       },
     )
   }

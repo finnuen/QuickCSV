@@ -92,6 +92,46 @@ fun ConfirmDialog(
   )
 }
 
+/**
+ * Warns that removing files from the list discards unsaved changes. Lists the files
+ * that have unsaved edits; removing from the list never deletes anything on disk.
+ */
+@Composable
+fun RemoveListWarningDialog(
+  title: String,
+  message: String,
+  files: List<String>,
+  onDismiss: () -> Unit,
+  onConfirm: () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismiss,
+    title = { Text(title) },
+    text = {
+      Column {
+        Text(message)
+        if (files.isNotEmpty()) {
+          Column(Modifier.padding(top = 10.dp)) {
+            files.forEach { name ->
+              Text(
+                "• $name",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 2.dp),
+              )
+            }
+          }
+        }
+      }
+    },
+    confirmButton = {
+      TextButton(onClick = onConfirm) {
+        Text("Remove anyway", color = MaterialTheme.colorScheme.error)
+      }
+    },
+    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+  )
+}
+
 @Composable
 fun ThemeDialog(current: ThemeMode, onPick: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
   AlertDialog(

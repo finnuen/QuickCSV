@@ -278,18 +278,49 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       forget(path)
       prefs.removeColumnWidths(path)
       if (path == currentPath) {
-        currentPath = null
-        rows.clear()
-        plainText = ""
-        plainValid = false
-        rowsStale = false
-        dirty = false
-        clearHistory()
-        if (prefs.lastPath == path) prefs.lastPath = null
+        closeCurrent()
         documents.firstOrNull()?.let { openFile(it.path) }
       }
       send(UiEvent.Message("Deleted ${file.name}"))
     }
+  }
+
+  /**
+   * Drops [path] from the sidebar list without touching the file on disk. If it is the
+   * open document, the document is closed (any unsaved edits are lost; the UI warns
+   * first) and the next listed file opens in its place.
+   */
+  fun removeFromList(path: String) {
+    val name = File(path).name
+    forget(path)
+    if (path == currentPath) {
+      closeCurrent()
+      documents.firstOrNull()?.let { openFile(it.path) }
+    }
+    send(UiEvent.Message("Removed $name from the list"))
+  }
+
+  /** Empties the sidebar list without deleting any file from storage. */
+  fun clearList() {
+    val hadFiles = documents.isNotEmpty()
+    documents = emptyList()
+    persistDocuments()
+    if (currentPath != null) closeCurrent()
+    if (hadFiles) send(UiEvent.Message("List cleared"))
+  }
+
+  /** Drops the open document's state; the file on disk and its column widths are kept. */
+  private fun closeCurrent() {
+    val path = currentPath
+    currentPath = null
+    rows.clear()
+    columnWidths.clear()
+    plainText = ""
+    plainValid = false
+    rowsStale = false
+    dirty = false
+    clearHistory()
+    if (path != null && prefs.lastPath == path) prefs.lastPath = null
   }
 
   fun renameFile(path: String, rawName: String) {
