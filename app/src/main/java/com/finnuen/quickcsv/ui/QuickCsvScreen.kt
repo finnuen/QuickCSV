@@ -262,14 +262,10 @@ fun QuickCsvScreen(
           }
         },
         onClearList = {
-          val unsaved =
+          // Always confirm: the list is the only way back to a file, and a stray tap
+          // should not empty it.
+          clearListUnsaved =
             if (vm.dirty && vm.currentPath != null) listOf(vm.currentName) else emptyList()
-          if (unsaved.isEmpty()) {
-            vm.clearList()
-            scope.launch { drawerState.close() }
-          } else {
-            clearListUnsaved = unsaved
-          }
         },
         onReveal = { item ->
           scope.launch { drawerState.close() }
@@ -500,10 +496,16 @@ fun QuickCsvScreen(
   }
 
   clearListUnsaved?.let { unsaved ->
+    val count = vm.documents.size
     RemoveListWarningDialog(
       title = "Clear list?",
-      message = "These files have unsaved changes. Clearing the list discards them; the files on disk are not deleted.",
+      message = if (unsaved.isEmpty()) {
+        "This removes all $count ${if (count == 1) "file" else "files"} from the sidebar list. Files on disk are not deleted."
+      } else {
+        "These files have unsaved changes. Clearing the list discards them; the files on disk are not deleted."
+      },
       files = unsaved,
+      confirmLabel = if (unsaved.isEmpty()) "Clear list" else "Remove anyway",
       onDismiss = { clearListUnsaved = null },
       onConfirm = {
         clearListUnsaved = null

@@ -101,6 +101,7 @@ fun RemoveListWarningDialog(
   title: String,
   message: String,
   files: List<String>,
+  confirmLabel: String = "Remove anyway",
   onDismiss: () -> Unit,
   onConfirm: () -> Unit,
 ) {
@@ -125,7 +126,7 @@ fun RemoveListWarningDialog(
     },
     confirmButton = {
       TextButton(onClick = onConfirm) {
-        Text("Remove anyway", color = MaterialTheme.colorScheme.error)
+        Text(confirmLabel, color = MaterialTheme.colorScheme.error)
       }
     },
     dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

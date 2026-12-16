@@ -90,8 +90,9 @@ say so.
   `Prefs`; a path that no longer exists is dropped on the next load.
 - `Remove from list` and `Clear list` only forget paths (`removeFromList`/`clearList`);
   they never delete files or stored column widths. Removing the open document closes it
-  and opens the next listed file; the UI warns first (`RemoveListWarningDialog`, listing
-  the unsaved files) when the open document has unsaved edits, which are then discarded.
+  and opens the next listed file. The UI warns first (`RemoveListWarningDialog`) when the
+  open document has unsaved edits, which are then discarded; `Clear list` always confirms
+  to guard against a stray tap, and names the unsaved files when there are any.
 - Editing a cell marks the document unsaved; saving clears it. Leaving the app, opening
   another file, creating one or importing one with unsaved changes asks first
   (`LeaveDialog` in `QuickCsvScreen`), and the action runs only after the save succeeded.
