@@ -29,6 +29,28 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import com.finnuen.quickcsv.UpdateInfo
 
+/**
+ * The shared dialog frame. Every modal keeps its cancel/close/later button on the right,
+ * with the main action to its left. Material 3's [AlertDialog] lays out `dismissButton`
+ * before `confirmButton`, so [actions] goes in the first slot and [dismiss] in the second.
+ */
+@Composable
+private fun QuickCsvDialog(
+  onDismissRequest: () -> Unit,
+  title: String,
+  text: @Composable () -> Unit,
+  actions: @Composable () -> Unit = {},
+  dismiss: @Composable () -> Unit,
+) {
+  AlertDialog(
+    onDismissRequest = onDismissRequest,
+    title = { Text(title) },
+    text = text,
+    dismissButton = actions,
+    confirmButton = dismiss,
+  )
+}
+
 /** Asks for a file name. Used by both Create new and Rename. */
 @Composable
 fun NameDialog(
@@ -45,9 +67,9 @@ fun NameDialog(
   val focus = remember { FocusRequester() }
   LaunchedEffect(Unit) { focus.requestFocus() }
 
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onDismiss,
-    title = { Text(title) },
+    title = title,
     text = {
       OutlinedTextField(
         value = value,
@@ -61,13 +83,13 @@ fun NameDialog(
         ),
       )
     },
-    confirmButton = {
+    actions = {
       TextButton(
         onClick = { onConfirm(value.text) },
         enabled = value.text.isNotBlank(),
       ) { Text(confirmLabel) }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismiss = { TextButton(onClick = onDismiss) { Text("Cancel") } },
   )
 }
 
@@ -79,16 +101,16 @@ fun ConfirmDialog(
   onDismiss: () -> Unit,
   onConfirm: () -> Unit,
 ) {
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onDismiss,
-    title = { Text(title) },
+    title = title,
     text = { Text(text) },
-    confirmButton = {
+    actions = {
       TextButton(onClick = onConfirm) {
         Text(confirmLabel, color = MaterialTheme.colorScheme.error)
       }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismiss = { TextButton(onClick = onDismiss) { Text("Cancel") } },
   )
 }
 
@@ -105,9 +127,9 @@ fun RemoveListWarningDialog(
   onDismiss: () -> Unit,
   onConfirm: () -> Unit,
 ) {
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onDismiss,
-    title = { Text(title) },
+    title = title,
     text = {
       Column {
         Text(message)
@@ -124,20 +146,20 @@ fun RemoveListWarningDialog(
         }
       }
     },
-    confirmButton = {
+    actions = {
       TextButton(onClick = onConfirm) {
         Text(confirmLabel, color = MaterialTheme.colorScheme.error)
       }
     },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    dismiss = { TextButton(onClick = onDismiss) { Text("Cancel") } },
   )
 }
 
 @Composable
 fun ThemeDialog(current: ThemeMode, onPick: (ThemeMode) -> Unit, onDismiss: () -> Unit) {
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Appearance") },
+    title = "Appearance",
     text = {
       Column {
         ThemeOption("Follow system", current == ThemeMode.SYSTEM) { onPick(ThemeMode.SYSTEM) }
@@ -145,7 +167,7 @@ fun ThemeDialog(current: ThemeMode, onPick: (ThemeMode) -> Unit, onDismiss: () -
         ThemeOption("Dark", current == ThemeMode.DARK) { onPick(ThemeMode.DARK) }
       }
     },
-    confirmButton = { TextButton(onClick = onDismiss) { Text("Done") } },
+    dismiss = { TextButton(onClick = onDismiss) { Text("Done") } },
   )
 }
 
@@ -166,17 +188,17 @@ fun LeaveDialog(
   onDiscard: () -> Unit,
   onCancel: () -> Unit,
 ) {
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onCancel,
-    title = { Text("Unsaved changes") },
+    title = "Unsaved changes",
     text = { Text("Save this file before moving on?") },
-    confirmButton = { TextButton(onClick = onSave) { Text("Save") } },
-    dismissButton = {
+    actions = {
       Row {
+        TextButton(onClick = onSave) { Text("Save") }
         TextButton(onClick = onDiscard) { Text("Discard") }
-        TextButton(onClick = onCancel) { Text("Cancel") }
       }
     },
+    dismiss = { TextButton(onClick = onCancel) { Text("Cancel") } },
   )
 }
 
@@ -187,9 +209,9 @@ fun AboutDialog(
   onOpenRepository: () -> Unit,
   onDismiss: () -> Unit,
 ) {
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onDismiss,
-    title = { Text("QuickCSV") },
+    title = "QuickCSV",
     text = {
       Column {
         Text("Version $version", style = MaterialTheme.typography.bodyMedium)
@@ -206,20 +228,20 @@ fun AboutDialog(
         ) { Text("github.com/finnuen/QuickCSV") }
       }
     },
-    confirmButton = { TextButton(onClick = onCheck) { Text("Check for updates") } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    actions = { TextButton(onClick = onCheck) { Text("Check for updates") } },
+    dismiss = { TextButton(onClick = onDismiss) { Text("Close") } },
   )
 }
 
 @Composable
 fun UpdateDialog(info: UpdateInfo, onOpen: () -> Unit, onDismiss: () -> Unit) {
-  AlertDialog(
+  QuickCsvDialog(
     onDismissRequest = onDismiss,
-    title = { Text("Update available") },
+    title = "Update available",
     text = {
       Text("Version ${info.latest} is available — this is ${info.current}.")
     },
-    confirmButton = { TextButton(onClick = onOpen) { Text("Open download page") } },
-    dismissButton = { TextButton(onClick = onDismiss) { Text("Later") } },
+    actions = { TextButton(onClick = onOpen) { Text("Open download page") } },
+    dismiss = { TextButton(onClick = onDismiss) { Text("Later") } },
   )
 }

@@ -93,6 +93,10 @@ say so.
   and opens the next listed file. The UI warns first (`RemoveListWarningDialog`) when the
   open document has unsaved edits, which are then discarded; `Clear list` always confirms
   to guard against a stray tap, and names the unsaved files when there are any.
+- Modal dialogs keep their cancel/close/later button on the right, with the main action
+  to its left. Every dialog in `Dialogs.kt` goes through `QuickCsvDialog`, which passes
+  the actions in Material's `dismissButton` slot and the cancel/dismiss button in its
+  `confirmButton` slot so that order comes out right; do not call `AlertDialog` directly.
 - Editing a cell marks the document unsaved; saving clears it. Leaving the app, opening
   another file, creating one or importing one with unsaved changes asks first
   (`LeaveDialog` in `QuickCsvScreen`), and the action runs only after the save succeeded.
