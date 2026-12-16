@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -153,7 +156,7 @@ fun QuickCsvScreen(
   }
 
   fun print() {
-    if (!DocumentActions.print(context, vm.currentName, vm.rows.map { it.toList() })) {
+    if (!DocumentActions.print(context, vm.currentName, vm.printRows())) {
       scope.launch { snackbarHost.showSnackbar("No print service is available") }
     }
   }
@@ -195,6 +198,13 @@ fun QuickCsvScreen(
   // A highlight belongs to the document it was put on, not to the same cell number in
   // the document that replaces it.
   LaunchedEffect(vm.currentPath) {
+    focusedCell = null
+    focusManager.clearFocus()
+  }
+
+  // Switching between the table and the plain text editor lets go of the keyboard and
+  // the cell highlight, so neither belongs to a view that is no longer on screen.
+  LaunchedEffect(vm.plainMode) {
     focusedCell = null
     focusManager.clearFocus()
   }
@@ -271,9 +281,13 @@ fun QuickCsvScreen(
               if (vm.currentPath != null) {
                 Text(
                   buildString {
-                    append("${vm.rows.size} ${if (vm.rows.size == 1) "row" else "rows"}")
-                    append(" · ")
-                    append("${vm.columnCount} ${if (vm.columnCount == 1) "column" else "columns"}")
+                    if (vm.plainMode) {
+                      append("Plain text")
+                    } else {
+                      append("${vm.rows.size} ${if (vm.rows.size == 1) "row" else "rows"}")
+                      append(" · ")
+                      append("${vm.columnCount} ${if (vm.columnCount == 1) "column" else "columns"}")
+                    }
                     if (vm.dirty) append(" · unsaved")
                   },
                   style = MaterialTheme.typography.labelSmall,
@@ -312,6 +326,14 @@ fun QuickCsvScreen(
                   share()
                 }
                 HorizontalDivider()
+                MenuItem(
+                  label = if (vm.plainMode) "Table mode" else "Plain mode",
+                  icon = if (vm.plainMode) Icons.Outlined.TableChart else Icons.Outlined.TextFields,
+                  enabled = vm.currentPath != null,
+                ) {
+                  menuOpen = false
+                  vm.applyPlainMode(!vm.plainMode)
+                }
                 MenuItem(themeLabel(vm.themeMode), themeIcon(vm.themeMode), true) {
                   menuOpen = false
                   showTheme = true
@@ -326,7 +348,7 @@ fun QuickCsvScreen(
         )
       },
       bottomBar = {
-        if (vm.currentPath != null) {
+        if (vm.currentPath != null && !vm.plainMode) {
           EditorBar(
             onAddRow = { editAtFocusedCell { vm.addRow(it?.row) } },
             onRemoveRow = {
@@ -350,6 +372,12 @@ fun QuickCsvScreen(
             onCreate = { showCreate = true },
             onOpen = { openPicker.launch(arrayOf("*/*")) },
             modifier = Modifier.weight(1f),
+          )
+        } else if (vm.plainMode) {
+          PlainEditor(
+            text = vm.plainText,
+            onTextChange = vm::updatePlainText,
+            modifier = Modifier.weight(1f).imePadding(),
           )
         } else {
           CsvTable(

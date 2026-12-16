@@ -16,6 +16,11 @@ class Prefs(context: Context) {
       .getOrDefault(ThemeMode.SYSTEM)
     set(value) = sp.edit { putString(KEY_THEME, value.name) }
 
+  /** Whether the last open document was viewed as raw text rather than as a table. */
+  var plainMode: Boolean
+    get() = sp.getBoolean(KEY_PLAIN, false)
+    set(value) = sp.edit { putBoolean(KEY_PLAIN, value) }
+
   var lastPath: String?
     get() = sp.getString(KEY_LAST, null)
     set(value) = sp.edit { putString(KEY_LAST, value) }
@@ -82,6 +87,7 @@ class Prefs(context: Context) {
 
   private companion object {
     const val KEY_THEME = "theme"
+    const val KEY_PLAIN = "plain_mode"
     const val KEY_FILES = "open_files"
     const val KEY_LAST = "last_path"
     const val KEY_UPDATE = "last_update_check"

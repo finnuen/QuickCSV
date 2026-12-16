@@ -22,6 +22,9 @@ for rows and columns, and the file stays a normal CSV in phone storage.
 - **Resize columns** — drag the divider on a column header to widen or narrow it, or
   double-tap the divider to fit the column to its widest value. Widths are a view
   setting, remembered per file, and are never written into the CSV.
+- **Plain mode** — switch the overflow menu to *Plain mode* to edit the raw CSV text in a
+  monospace editor, newlines and all, then back to *Table mode*. Save, Save as and Share
+  write the text exactly as typed, and the chosen mode is remembered.
 - Add and remove rows and columns with four deliberately large buttons at the bottom:
   `+ Row`, `− Row`, `+ Column`, `− Column`. They act on the cell you last touched.
 - **Light**, **Dark** or **Follow system** appearance.
@@ -50,7 +53,7 @@ build.bat
 ```
 
 Ends with the path to `build\QuickCSV_v<version>.apk`. Requires JDK 21 (or `JAVA_HOME`
-pointing at one), the Android SDK (`ANDROID_HOME`, default `E:\Android\Sdk`) and, for a
+pointing at one), the Android SDK (`ANDROID_HOME`, default `%LOCALAPPDATA%\Android\Sdk`) and, for a
 release, the keystore described in `keystore.properties` — a release must be signed with
 the same key as the one on GitHub. A clone without the key still builds in one command:
 the script produces `build\QuickCSV_v<version>-debug.apk`, signed with the debug key for

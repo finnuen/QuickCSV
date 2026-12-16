@@ -17,7 +17,7 @@ With `keystore.properties` the APK lands in `build\QuickCSV_v<version>.apk` and 
 with the release key. Without it (a clean clone), the same command builds
 `build\QuickCSV_v<version>-debug.apk`, debug-signed and named so it cannot be mistaken for
 a release; a release still needs the key. The script defaults `JAVA_HOME` to
-`%LOCALAPPDATA%\Programs\jdk21` and `ANDROID_HOME` to `E:\Android\Sdk`. Gradle can be run
+`%LOCALAPPDATA%\Programs\jdk21` and `ANDROID_HOME` to `%LOCALAPPDATA%\Android\Sdk`. Gradle can be run
 directly:
 
 ```
@@ -51,10 +51,11 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 | `app/src/main/java/com/finnuen/quickcsv/MainActivity.kt` | The one activity; `IncomingFile` carries a VIEW intent to the screen |
 | `data/CsvCodec.kt` | RFC 4180 parse and write. The only place CSV quoting is decided |
 | `data/CsvStore.kt` | The QuickCSV folder, name sanitising, unique names, read/write |
-| `data/Prefs.kt` | One SharedPreferences file: theme, open files JSON, last file, table zoom, column widths per file, last update check |
+| `data/Prefs.kt` | One SharedPreferences file: theme, plain mode, open files JSON, last file, table zoom, column widths per file, last update check |
 | `data/StorageAccess.kt` | All-files / legacy storage checks and the settings intent |
 | `ui/QuickCsvScreen.kt` | The screen: top bar, overflow menu, bottom bar, dialogs wiring |
 | `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, pinch zoom, per-column widths, cell text fields |
+| `ui/PlainEditor.kt` | The raw-text editor for plain mode: monospace, multiline, autocorrect off |
 | `ui/Sidebar.kt` | The drawer: Open file, Create new, the file list and its per-file menu |
 | `ui/Dialogs.kt` | Name, confirm, theme, unsaved-changes, about and update dialogs |
 | `ui/Theme.kt` | `ThemeMode` and the green light/dark Material 3 schemes |
@@ -103,6 +104,13 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 - The header divider's handle consumes only its own horizontal drag, so a drag elsewhere
   on the header still scrolls the table. Double-tapping the handle fits the column to its
   widest value (first 5000 rows, capped at `MAX_COLUMN_WIDTH`).
+- Plain mode is not a second document. While it is on, `plainText` is what Save, Save as
+  and Share write, byte for byte; rows are rebuilt from it only for the table and for
+  Print. Never serialize `rows` over `plainText` in plain mode.
+- Plain-mode undo holds text snapshots (one per typing burst, 900 ms window, 2M chars);
+  table undo holds row snapshots. An unedited visit to plain mode parks the table history
+  and hands it back on return; the first text edit drops it. Leaving plain mode with edits
+  re-parses the text into rows and clears the history. `plainMode` is remembered in Prefs.
 
 ## Startup order
 

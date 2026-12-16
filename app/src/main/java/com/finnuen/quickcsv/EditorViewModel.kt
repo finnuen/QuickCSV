@@ -2,6 +2,7 @@ package com.finnuen.quickcsv
 
 import android.app.Application
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -48,6 +49,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   var themeMode by mutableStateOf(prefs.themeMode)
     private set
+
+  /** Plain mode edits the CSV as raw text instead of showing the grid. */
+  var plainMode by mutableStateOf(prefs.plainMode)
+    private set
+
+  /** The raw text while plain mode is open; the CSV bytes the user is editing. */
+  var plainText by mutableStateOf("")
+    private set
   var documents by mutableStateOf<List<CsvFileItem>>(emptyList())
     private set
   var currentPath by mutableStateOf<String?>(null)
@@ -74,11 +83,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   val events = Channel<UiEvent>(Channel.BUFFERED)
 
-  private val undoStack = ArrayDeque<List<List<String>>>()
-  private val redoStack = ArrayDeque<List<List<String>>>()
+  private sealed interface HistoryEntry {
+    data class Table(val rows: List<List<String>>) : HistoryEntry
+    data class Plain(val text: String) : HistoryEntry
+  }
+
+  private val undoStack = ArrayDeque<HistoryEntry>()
+  private val redoStack = ArrayDeque<HistoryEntry>()
   private var undoCells = 0
+  private var undoChars = 0
   private var lastEdited: Cell? = null
+  private var lastPlainEditAt = 0L
+  private var plainEdited = false
   private var openJob: Job? = null
+
+  /** Table history parked while plain mode is open with no edits yet. */
+  private var stashedUndo: List<HistoryEntry> = emptyList()
+  private var stashedRedo: List<HistoryEntry> = emptyList()
+  private var stashedUndoCells = 0
 
   /** What is on disk. Undoing back to it clears the unsaved marker. */
   private var savedSnapshot: List<List<String>> = listOf(listOf(""))
@@ -153,15 +175,24 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   private fun loadDocument(parsed: List<MutableList<String>>, path: String) {
-    rows.clear()
-    parsed.forEach { rows.add(it.toMutableStateList()) }
+    replaceRows(parsed)
     resetColumnWidths(parsed.maxOfOrNull { it.size } ?: 0, prefs.readColumnWidths(path))
     currentPath = path
     prefs.lastPath = path
     savedSnapshot = snapshot()
     dirty = false
+    plainEdited = false
+    stashedUndo = emptyList()
+    stashedRedo = emptyList()
+    stashedUndoCells = 0
+    plainText = if (plainMode) CsvCodec.write(rows) else ""
     clearHistory()
     remember(File(path))
+  }
+
+  private fun replaceRows(parsed: List<List<String>>) {
+    rows.clear()
+    parsed.forEach { rows.add(it.toMutableStateList()) }
   }
 
   private fun resetColumnWidths(count: Int, saved: List<Float>) {
@@ -237,6 +268,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       if (path == currentPath) {
         currentPath = null
         rows.clear()
+        plainText = ""
+        plainEdited = false
+        stashedUndo = emptyList()
+        stashedRedo = emptyList()
+        stashedUndoCells = 0
         dirty = false
         clearHistory()
         if (prefs.lastPath == path) prefs.lastPath = null
@@ -299,15 +335,25 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun writeCurrent(after: (() -> Unit)?) {
     val path = currentPath ?: run { after?.invoke(); return }
-    val captured = snapshot()
-    val text = CsvCodec.write(captured)
+    val writingPlain = plainMode
+    val captured = if (writingPlain) null else snapshot()
+    val text = if (writingPlain) plainText else CsvCodec.write(captured!!)
     viewModelScope.launch {
       val outcome = withContext(Dispatchers.IO) {
         runCatching { CsvStore.write(File(path), text) }
       }
       if (outcome.isSuccess) {
-        savedSnapshot = captured
-        dirty = !sameAsSaved(snapshot())
+        if (writingPlain) {
+          // Plain mode saves the text as typed; rows are rebuilt from it for the table.
+          val parsed = CsvCodec.parse(text)
+          replaceRows(parsed)
+          savedSnapshot = parsed.map { it.toList() }
+          dirty = !sameAsSaved(CsvCodec.parse(plainText))
+          lastPlainEditAt = 0L
+        } else {
+          savedSnapshot = captured!!
+          dirty = !sameAsSaved(snapshot())
+        }
         val index = documents.indexOfFirst { it.path == path }
         if (index >= 0) {
           documents = documents.toMutableList().also {
@@ -324,7 +370,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun saveAs(uri: Uri) {
-    val text = CsvCodec.write(rows.map { it.toList() })
+    val text = csvText()
     viewModelScope.launch {
       val outcome = withContext(Dispatchers.IO) {
         runCatching {
@@ -340,7 +386,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
   }
 
-  fun csvText(): String = CsvCodec.write(rows.map { it.toList() })
+  /** The CSV as the current mode sees it: raw text in plain mode, serialized rows otherwise. */
+  fun csvText(): String =
+    if (plainMode) plainText else CsvCodec.write(rows.map { it.toList() })
+
+  /** Rows for the print dialog, parsed from the plain text when that is what is on screen. */
+  fun printRows(): List<List<String>> =
+    if (plainMode) CsvCodec.parse(plainText) else rows.map { it.toList() }
 
   // ---------------------------------------------------------------- editing
 
@@ -351,7 +403,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     if (line[col] == value) return
     val cell = Cell(row, col)
     if (lastEdited != cell) {
-      pushUndo()
+      pushUndo(HistoryEntry.Table(snapshot()))
       lastEdited = cell
     }
     line[col] = value
@@ -363,7 +415,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun addRow(after: Int?) {
-    pushUndo()
+    pushUndo(HistoryEntry.Table(snapshot()))
     val index = ((after ?: rows.lastIndex) + 1).coerceIn(0, rows.size)
     rows.add(index, MutableList(columnCount.coerceAtLeast(1)) { "" }.toMutableStateList())
     dirty = true
@@ -372,7 +424,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   fun removeRow(index: Int) {
     if (rows.isEmpty()) return
     val target = index.coerceIn(0, rows.lastIndex)
-    pushUndo()
+    pushUndo(HistoryEntry.Table(snapshot()))
     if (rows.size == 1) {
       for (c in rows[0].indices) rows[0][c] = ""
     } else {
@@ -383,7 +435,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun addColumn(after: Int?) {
-    pushUndo()
+    pushUndo(HistoryEntry.Table(snapshot()))
     val cols = columnCount
     val index = ((after ?: (cols - 1)) + 1).coerceIn(0, cols)
     rows.forEach { it.add(index, "") }
@@ -396,7 +448,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val cols = columnCount
     if (cols == 0) return
     val target = index.coerceIn(0, cols - 1)
-    pushUndo()
+    pushUndo(HistoryEntry.Table(snapshot()))
     if (cols == 1) {
       rows.forEach { it[0] = "" }
     } else {
@@ -431,49 +483,68 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun snapshot(): List<List<String>> = rows.map { it.toList() }
 
-  private fun cellsOf(snapshot: List<List<String>>): Int = snapshot.sumOf { it.size }
+  private fun currentEntry(): HistoryEntry =
+    if (plainMode) HistoryEntry.Plain(plainText) else HistoryEntry.Table(snapshot())
 
-  private fun pushUndo() {
-    val snap = snapshot()
-    undoStack.addLast(snap)
-    undoCells += cellsOf(snap)
+  private fun addCost(entry: HistoryEntry, sign: Int) {
+    when (entry) {
+      is HistoryEntry.Table -> undoCells += sign * entry.rows.sumOf { it.size }
+      is HistoryEntry.Plain -> undoChars += sign * entry.text.length
+    }
+  }
+
+  private fun pushUndo(entry: HistoryEntry) {
+    undoStack.addLast(entry)
+    addCost(entry, 1)
     trimUndo()
     redoStack.clear()
     publishHistory()
   }
 
   /**
-   * Bounds the history by changes and by cells. A few snapshots of a very large sheet cost
-   * more memory than a hundred of a small one, so the oldest are dropped first; the newest
-   * snapshot is always kept, because without it the edit could not be undone at all.
+   * Bounds the history by changes, by cells for table snapshots and by characters for
+   * plain-text snapshots. The newest entry is always kept, because without it the last
+   * edit could not be undone at all.
    */
   private fun trimUndo() {
-    while (undoStack.size > 1 && (undoStack.size > HISTORY_LIMIT || undoCells > HISTORY_CELLS)) {
-      undoCells -= cellsOf(undoStack.removeFirst())
+    while (undoStack.size > 1 &&
+      (undoStack.size > HISTORY_LIMIT || undoCells > HISTORY_CELLS || undoChars > HISTORY_CHARS)
+    ) {
+      addCost(undoStack.removeFirst(), -1)
     }
   }
 
   fun undo() {
     val previous = undoStack.removeLastOrNull() ?: return
-    undoCells -= cellsOf(previous)
-    redoStack.addLast(snapshot())
-    restore(previous)
+    addCost(previous, -1)
+    redoStack.addLast(currentEntry())
+    applyEntry(previous)
     publishHistory()
   }
 
   fun redo() {
     val next = redoStack.removeLastOrNull() ?: return
-    val current = snapshot()
+    val current = currentEntry()
     undoStack.addLast(current)
-    undoCells += cellsOf(current)
+    addCost(current, 1)
     trimUndo()
-    restore(next)
+    applyEntry(next)
     publishHistory()
   }
 
+  private fun applyEntry(entry: HistoryEntry) {
+    when (entry) {
+      is HistoryEntry.Table -> restore(entry.rows)
+      is HistoryEntry.Plain -> {
+        plainText = entry.text
+        lastPlainEditAt = 0L
+        dirty = !sameAsSaved(CsvCodec.parse(entry.text))
+      }
+    }
+  }
+
   private fun restore(snapshot: List<List<String>>) {
-    rows.clear()
-    snapshot.forEach { rows.add(it.toMutableStateList()) }
+    replaceRows(snapshot)
     lastEdited = null
     dirty = !sameAsSaved(snapshot)
   }
@@ -491,13 +562,74 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     undoStack.clear()
     redoStack.clear()
     undoCells = 0
+    undoChars = 0
     lastEdited = null
+    lastPlainEditAt = 0L
     publishHistory()
   }
 
   private fun publishHistory() {
     undoCount = undoStack.size
     redoCount = redoStack.size
+  }
+
+  // ---------------------------------------------------------------- plain mode
+
+  /**
+   * Switches between the grid and the raw text editor. The document is the same: entering
+   * plain mode serializes the rows, and leaving it parses the text back. An unedited look
+   * at plain mode parks the table history and hands it back on return; the first text
+   * edit drops it, because table snapshots no longer describe the document.
+   */
+  fun applyPlainMode(enabled: Boolean) {
+    if (enabled == plainMode) return
+    plainMode = enabled
+    prefs.plainMode = enabled
+    if (currentPath == null) return
+    lastEdited = null
+    if (enabled) {
+      plainText = CsvCodec.write(rows)
+      plainEdited = false
+      stashedUndo = undoStack.toList()
+      stashedRedo = redoStack.toList()
+      stashedUndoCells = undoCells
+      clearHistory()
+    } else {
+      if (plainEdited) {
+        replaceRows(CsvCodec.parse(plainText))
+        dirty = !sameAsSaved(snapshot())
+        clearHistory()
+      } else {
+        clearHistory()
+        undoStack.addAll(stashedUndo)
+        redoStack.addAll(stashedRedo)
+        undoCells = stashedUndoCells
+        publishHistory()
+      }
+      stashedUndo = emptyList()
+      stashedRedo = emptyList()
+      stashedUndoCells = 0
+      plainText = ""
+      plainEdited = false
+    }
+  }
+
+  /** A keystroke in plain mode. Bursts within [PLAIN_UNDO_WINDOW_MS] form one undo step. */
+  fun updatePlainText(text: String) {
+    if (text == plainText) return
+    val now = SystemClock.elapsedRealtime()
+    if (!plainEdited) {
+      stashedUndo = emptyList()
+      stashedRedo = emptyList()
+      stashedUndoCells = 0
+      plainEdited = true
+    }
+    if (now - lastPlainEditAt > PLAIN_UNDO_WINDOW_MS) {
+      pushUndo(HistoryEntry.Plain(plainText))
+    }
+    plainText = text
+    lastPlainEditAt = now
+    dirty = true
   }
 
   // ---------------------------------------------------------------- zoom
@@ -551,6 +683,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   companion object {
     private const val HISTORY_LIMIT = 100
     private const val HISTORY_CELLS = 250_000
+    private const val HISTORY_CHARS = 2_000_000
+    private const val PLAIN_UNDO_WINDOW_MS = 900L
     private const val NEW_FILE_CONTENT = ",,"
     private const val MIN_ZOOM = 0.75f
     private const val MAX_ZOOM = 2f
