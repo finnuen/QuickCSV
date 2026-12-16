@@ -112,7 +112,9 @@ say so.
 - Column widths are visual only. They are stored in `Prefs` keyed by the absolute file
   path, migrated on rename and removed on delete, and never written into the CSV: Save,
   Save as and Share export cells only. Auto-fit measures at the 1x font size, because the
-  zoom scales the font and the width together.
+  zoom scales the font and the width together. Undoing or redoing a column add or remove
+  restores the widths it replaced (those history entries carry `widths`); cell and row
+  edits carry none, so a resize made after an edit survives undoing the edit.
 - The header divider's handle consumes only its own horizontal drag, so a drag elsewhere
   on the header still scrolls the table. Double-tapping the handle fits the column to its
   widest value (first 5000 rows, capped at `MAX_COLUMN_WIDTH`).

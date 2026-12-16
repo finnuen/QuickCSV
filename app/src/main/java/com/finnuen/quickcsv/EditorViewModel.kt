@@ -88,8 +88,18 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   val events = Channel<UiEvent>(Channel.BUFFERED)
 
   private sealed interface HistoryEntry {
-    data class Table(val rows: List<List<String>>) : HistoryEntry
-    data class Plain(val text: String) : HistoryEntry
+    /** Column widths at that point, carried only by entries that change the column count. */
+    val widths: List<Float>?
+
+    data class Table(
+      val rows: List<List<String>>,
+      override val widths: List<Float>? = null,
+    ) : HistoryEntry
+
+    data class Plain(
+      val text: String,
+      override val widths: List<Float>? = null,
+    ) : HistoryEntry
   }
 
   private val undoStack = ArrayDeque<HistoryEntry>()
@@ -441,7 +451,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   fun addColumn(after: Int?) {
-    pushUndo(HistoryEntry.Table(snapshot()))
+    pushUndo(HistoryEntry.Table(snapshot(), columnWidths.toList()))
     val cols = columnCount
     val index = ((after ?: (cols - 1)) + 1).coerceIn(0, cols)
     rows.forEach { it.add(index, "") }
@@ -455,7 +465,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val cols = columnCount
     if (cols == 0) return
     val target = index.coerceIn(0, cols - 1)
-    pushUndo(HistoryEntry.Table(snapshot()))
+    pushUndo(HistoryEntry.Table(snapshot(), columnWidths.toList()))
     if (cols == 1) {
       rows.forEach { it[0] = "" }
     } else {
@@ -469,12 +479,6 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   }
 
   // ---------------------------------------------------------------- column widths
-
-  fun resizeColumn(index: Int, deltaDp: Float) {
-    if (index !in columnWidths.indices) return
-    columnWidths[index] =
-      (columnWidths[index] + deltaDp).coerceIn(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)
-  }
 
   fun setColumnWidth(index: Int, widthDp: Float) {
     if (index !in columnWidths.indices) return
@@ -491,8 +495,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
 
   private fun snapshot(): List<List<String>> = rows.map { it.toList() }
 
-  private fun currentEntry(): HistoryEntry =
-    if (plainMode) HistoryEntry.Plain(plainText) else HistoryEntry.Table(snapshot())
+  private fun currentEntry(keepWidths: Boolean = false): HistoryEntry {
+    val widths = if (keepWidths) columnWidths.toList() else null
+    return if (plainMode) HistoryEntry.Plain(plainText, widths) else HistoryEntry.Table(snapshot(), widths)
+  }
 
   private fun addCost(entry: HistoryEntry, sign: Int) {
     when (entry) {
@@ -525,14 +531,14 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   fun undo() {
     val previous = undoStack.removeLastOrNull() ?: return
     addCost(previous, -1)
-    redoStack.addLast(currentEntry())
+    redoStack.addLast(currentEntry(keepWidths = previous.widths != null))
     applyEntry(previous)
     publishHistory()
   }
 
   fun redo() {
     val next = redoStack.removeLastOrNull() ?: return
-    val current = currentEntry()
+    val current = currentEntry(keepWidths = next.widths != null)
     undoStack.addLast(current)
     addCost(current, 1)
     trimUndo()
@@ -544,6 +550,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
    * Restores a history entry into both representations of the document, so the view on
    * screen and the view the user switches to next agree. A table snapshot becomes text
    * through [CsvCodec.write]; a plain snapshot becomes rows through [CsvCodec.parse].
+   *
+   * A column add or remove also carries the column widths it replaced, so undoing it puts
+   * the widths back on the right columns; other edits carry none and leave the widths
+   * alone, so a resize made after an edit survives undoing the edit.
    */
   private fun applyEntry(entry: HistoryEntry) {
     when (entry) {
@@ -563,6 +573,29 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     rowsStale = false
     lastEdited = null
     lastPlainEditAt = 0L
+    val widths = entry.widths
+    if (widths != null) {
+      columnWidths.clear()
+      widths.forEach { columnWidths.add(it.coerceIn(MIN_COLUMN_WIDTH, MAX_COLUMN_WIDTH)) }
+      commitColumnWidths()
+    } else {
+      normalizeColumnWidths()
+    }
+  }
+
+  /** Keeps one width per visible column if an undo brought the widths out of step. */
+  private fun normalizeColumnWidths() {
+    val count = rows.maxOfOrNull { it.size } ?: 0
+    var changed = false
+    while (columnWidths.size < count) {
+      columnWidths.add(DEFAULT_COLUMN_WIDTH)
+      changed = true
+    }
+    while (columnWidths.size > count) {
+      columnWidths.removeAt(columnWidths.lastIndex)
+      changed = true
+    }
+    if (changed) commitColumnWidths()
   }
 
   /** Compares cell by cell; the two lists always have the same rectangle shape. */
