@@ -20,6 +20,9 @@ keystore/
 # Secrets
 .env
 
+# Local draft of the next release's notes; cleared after the release
+RELEASENOTE.md
+
 # OS
 .DS_Store
 Thumbs.db
