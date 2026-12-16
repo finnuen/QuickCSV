@@ -34,6 +34,7 @@ class PlainModeTest {
   @After
   fun tearDown() {
     prefs.plainMode = false
+    prefs.plainNoWrap = false
     vm.deleteFile(file.absolutePath)
     waitUntil { vm.currentPath != file.absolutePath }
     file.delete()
@@ -97,5 +98,18 @@ class PlainModeTest {
 
     vm.undo()
     assertEquals("name", vm.rows[0][0])
+  }
+
+  @Test
+  fun theLineWrappingSwitchIsRemembered() {
+    assertFalse(vm.plainNoWrap)
+    vm.applyPlainNoWrap(true)
+    assertTrue(vm.plainNoWrap)
+    assertTrue(prefs.plainNoWrap)
+
+    val next = EditorViewModel(app)
+    assertTrue("a new view model should read the saved switch", next.plainNoWrap)
+    next.applyPlainNoWrap(false)
+    assertFalse(prefs.plainNoWrap)
   }
 }

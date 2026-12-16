@@ -54,6 +54,10 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   var plainMode by mutableStateOf(prefs.plainMode)
     private set
 
+  /** Plain mode's "disable line wrapping" switch. */
+  var plainNoWrap by mutableStateOf(prefs.plainNoWrap)
+    private set
+
   /** The raw text while plain mode is open; the CSV bytes the user is editing. */
   var plainText by mutableStateOf("")
     private set
@@ -630,6 +634,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     plainText = text
     lastPlainEditAt = now
     dirty = true
+  }
+
+  /** The plain editor's "disable line wrapping" switch; a view setting, not a document change. */
+  fun applyPlainNoWrap(enabled: Boolean) {
+    plainNoWrap = enabled
+    prefs.plainNoWrap = enabled
   }
 
   // ---------------------------------------------------------------- zoom

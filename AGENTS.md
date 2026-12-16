@@ -51,11 +51,11 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 | `app/src/main/java/com/finnuen/quickcsv/MainActivity.kt` | The one activity; `IncomingFile` carries a VIEW intent to the screen |
 | `data/CsvCodec.kt` | RFC 4180 parse and write. The only place CSV quoting is decided |
 | `data/CsvStore.kt` | The QuickCSV folder, name sanitising, unique names, read/write |
-| `data/Prefs.kt` | One SharedPreferences file: theme, plain mode, open files JSON, last file, table zoom, column widths per file, last update check |
+| `data/Prefs.kt` | One SharedPreferences file: theme, plain mode, plain no-wrap, open files JSON, last file, table zoom, column widths per file, last update check |
 | `data/StorageAccess.kt` | All-files / legacy storage checks and the settings intent |
 | `ui/QuickCsvScreen.kt` | The screen: top bar, overflow menu, bottom bar, dialogs wiring |
 | `ui/CsvTable.kt` | The grid: header, row gutter, scrolling, pinch zoom, per-column widths, cell text fields |
-| `ui/PlainEditor.kt` | The raw-text editor for plain mode: monospace, multiline, autocorrect off |
+| `ui/PlainEditor.kt` | The raw-text editor for plain mode: line-number gutter, wrap switch, monospace, autocorrect off |
 | `ui/Sidebar.kt` | The drawer: Open file, Create new, the file list and its per-file menu |
 | `ui/Dialogs.kt` | Name, confirm, theme, unsaved-changes, about and update dialogs |
 | `ui/Theme.kt` | `ThemeMode` and the green light/dark Material 3 schemes |
@@ -110,7 +110,20 @@ adb shell am start -n com.finnuen.quickcsv/.MainActivity
 - Plain-mode undo holds text snapshots (one per typing burst, 900 ms window, 2M chars);
   table undo holds row snapshots. An unedited visit to plain mode parks the table history
   and hands it back on return; the first text edit drops it. Leaving plain mode with edits
-  re-parses the text into rows and clears the history. `plainMode` is remembered in Prefs.
+  re-parses the text into rows and clears the history. `plainMode` and `plainNoWrap` are
+  remembered in Prefs.
+- The legacy `BasicTextField` has no soft-wrap switch. Plain mode disables wrapping by
+  laying the field out in a `horizontalScroll` with unbounded width (one line per hard
+  line) and enables it by constraining it to the viewport width; the gutter measures with
+  the same width and style through `TextMeasurer` so numbers stay on their lines. Keep
+  those two widths identical if you change the paddings or the gutter.
+- `PlainEditor` owns a `TextFieldValue` for the caret; typing updates it first and the
+  ViewModel's text after. The LaunchedEffect that syncs external changes (undo, new file)
+  must not fire while the field is already in step, or the cursor jumps to the end. The
+  field sits in external scroll containers (the field no longer scrolls itself), so the
+  caret-visibility LaunchedEffect after each selection or viewport change is what keeps
+  the cursor above the keyboard and inside a long unwrapped line. The screen keys the
+  editor on `currentPath`, so each file gets a fresh cursor and scroll position.
 
 ## Startup order
 

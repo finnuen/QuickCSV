@@ -21,6 +21,11 @@ class Prefs(context: Context) {
     get() = sp.getBoolean(KEY_PLAIN, false)
     set(value) = sp.edit { putBoolean(KEY_PLAIN, value) }
 
+  /** Plain mode's "disable line wrapping" switch; false wraps long lines. */
+  var plainNoWrap: Boolean
+    get() = sp.getBoolean(KEY_PLAIN_NOWRAP, false)
+    set(value) = sp.edit { putBoolean(KEY_PLAIN_NOWRAP, value) }
+
   var lastPath: String?
     get() = sp.getString(KEY_LAST, null)
     set(value) = sp.edit { putString(KEY_LAST, value) }
@@ -88,6 +93,7 @@ class Prefs(context: Context) {
   private companion object {
     const val KEY_THEME = "theme"
     const val KEY_PLAIN = "plain_mode"
+    const val KEY_PLAIN_NOWRAP = "plain_no_wrap"
     const val KEY_FILES = "open_files"
     const val KEY_LAST = "last_path"
     const val KEY_UPDATE = "last_update_check"

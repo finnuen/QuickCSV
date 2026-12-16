@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Remove
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.SaveAs
 import androidx.compose.material.icons.outlined.Share
+import androidx.compose.material.icons.automirrored.outlined.WrapText
 import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material.icons.outlined.TextFields
 import androidx.compose.material3.Button
@@ -65,6 +67,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -334,6 +337,20 @@ fun QuickCsvScreen(
                   menuOpen = false
                   vm.applyPlainMode(!vm.plainMode)
                 }
+                if (vm.plainMode) {
+                  DropdownMenuItem(
+                    text = { Text("Disable line wrapping") },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Outlined.WrapText, contentDescription = null) },
+                    trailingIcon = {
+                      if (vm.plainNoWrap) Icon(Icons.Filled.Check, contentDescription = "On")
+                    },
+                    enabled = vm.currentPath != null,
+                    onClick = {
+                      menuOpen = false
+                      vm.applyPlainNoWrap(!vm.plainNoWrap)
+                    },
+                  )
+                }
                 MenuItem(themeLabel(vm.themeMode), themeIcon(vm.themeMode), true) {
                   menuOpen = false
                   showTheme = true
@@ -374,11 +391,14 @@ fun QuickCsvScreen(
             modifier = Modifier.weight(1f),
           )
         } else if (vm.plainMode) {
-          PlainEditor(
-            text = vm.plainText,
-            onTextChange = vm::updatePlainText,
-            modifier = Modifier.weight(1f).imePadding(),
-          )
+          key(vm.currentPath) {
+            PlainEditor(
+              text = vm.plainText,
+              onTextChange = vm::updatePlainText,
+              noWrap = vm.plainNoWrap,
+              modifier = Modifier.weight(1f).imePadding(),
+            )
+          }
         } else {
           CsvTable(
             rows = vm.rows,

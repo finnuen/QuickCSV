@@ -23,7 +23,7 @@ class PlainEditorTest {
     var text by mutableStateOf("a,b\n")
     rule.setContent {
       QuickCsvTheme(ThemeMode.LIGHT) {
-        PlainEditor(text = text, onTextChange = { text = it })
+        PlainEditor(text = text, onTextChange = { text = it }, noWrap = false)
       }
     }
 
@@ -31,5 +31,20 @@ class PlainEditorTest {
     rule.waitForIdle()
 
     assertEquals("x,y\nz,w", text)
+  }
+
+  @Test
+  fun theNoWrapEditorIsStillEditable() {
+    var text by mutableStateOf("a long line, with commas\nsecond")
+    rule.setContent {
+      QuickCsvTheme(ThemeMode.LIGHT) {
+        PlainEditor(text = text, onTextChange = { text = it }, noWrap = true)
+      }
+    }
+
+    rule.onNode(hasSetTextAction()).performTextReplacement("x\n y")
+    rule.waitForIdle()
+
+    assertEquals("x\n y", text)
   }
 }
