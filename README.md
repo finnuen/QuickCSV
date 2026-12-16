@@ -25,7 +25,8 @@ for rows and columns, and the file stays a normal CSV in phone storage.
 - **Plain mode** — switch the overflow menu to *Plain mode* to edit the raw CSV text in a
   monospace editor with line numbers, then back to *Table mode*. Save, Save as and Share
   write the text exactly as typed; *Disable line wrapping* in the same menu keeps long
-  lines on one line with sideways scrolling. Mode and wrapping choice are remembered.
+  lines on one line with sideways scrolling. Undo and redo work across both views, and
+  the mode and wrapping choice are remembered.
 - Add and remove rows and columns with four deliberately large buttons at the bottom:
   `+ Row`, `− Row`, `+ Column`, `− Column`. They act on the cell you last touched.
 - **Light**, **Dark** or **Follow system** appearance.

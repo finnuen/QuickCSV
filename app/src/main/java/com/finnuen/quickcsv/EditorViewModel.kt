@@ -98,13 +98,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   private var undoChars = 0
   private var lastEdited: Cell? = null
   private var lastPlainEditAt = 0L
-  private var plainEdited = false
   private var openJob: Job? = null
 
-  /** Table history parked while plain mode is open with no edits yet. */
-  private var stashedUndo: List<HistoryEntry> = emptyList()
-  private var stashedRedo: List<HistoryEntry> = emptyList()
-  private var stashedUndoCells = 0
+  /** True when [plainText] is the document's exact raw text; false after a table edit. */
+  private var plainValid = false
+
+  /** True while plain edits have not been parsed back into [rows] yet. */
+  private var rowsStale = false
 
   /** What is on disk. Undoing back to it clears the unsaved marker. */
   private var savedSnapshot: List<List<String>> = listOf(listOf(""))
@@ -185,10 +185,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     prefs.lastPath = path
     savedSnapshot = snapshot()
     dirty = false
-    plainEdited = false
-    stashedUndo = emptyList()
-    stashedRedo = emptyList()
-    stashedUndoCells = 0
+    rowsStale = false
+    plainValid = plainMode
     plainText = if (plainMode) CsvCodec.write(rows) else ""
     clearHistory()
     remember(File(path))
@@ -273,10 +271,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
         currentPath = null
         rows.clear()
         plainText = ""
-        plainEdited = false
-        stashedUndo = emptyList()
-        stashedRedo = emptyList()
-        stashedUndoCells = 0
+        plainValid = false
+        rowsStale = false
         dirty = false
         clearHistory()
         if (prefs.lastPath == path) prefs.lastPath = null
@@ -352,6 +348,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
           val parsed = CsvCodec.parse(text)
           replaceRows(parsed)
           savedSnapshot = parsed.map { it.toList() }
+          // If the user kept typing while the save ran, rows are stale again until shown.
+          rowsStale = plainText != text
+          plainValid = true
           dirty = !sameAsSaved(CsvCodec.parse(plainText))
           lastPlainEditAt = 0L
         } else {
@@ -412,6 +411,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     }
     line[col] = value
     dirty = true
+    plainValid = false
   }
 
   fun endCellEdit() {
@@ -423,6 +423,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val index = ((after ?: rows.lastIndex) + 1).coerceIn(0, rows.size)
     rows.add(index, MutableList(columnCount.coerceAtLeast(1)) { "" }.toMutableStateList())
     dirty = true
+    plainValid = false
   }
 
   fun removeRow(index: Int) {
@@ -435,6 +436,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       rows.removeAt(target)
     }
     dirty = true
+    plainValid = false
     send(UiEvent.Undoable(if (rows.size == 1) "Row cleared" else "Row ${target + 1} removed"))
   }
 
@@ -445,6 +447,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     rows.forEach { it.add(index, "") }
     columnWidths.add(index.coerceIn(0, columnWidths.size), DEFAULT_COLUMN_WIDTH)
     dirty = true
+    plainValid = false
     commitColumnWidths()
   }
 
@@ -460,6 +463,7 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       if (target in columnWidths.indices) columnWidths.removeAt(target)
     }
     dirty = true
+    plainValid = false
     commitColumnWidths()
     send(UiEvent.Undoable(if (cols == 1) "Column cleared" else "Column ${columnName(target)} removed"))
   }
@@ -536,21 +540,29 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     publishHistory()
   }
 
+  /**
+   * Restores a history entry into both representations of the document, so the view on
+   * screen and the view the user switches to next agree. A table snapshot becomes text
+   * through [CsvCodec.write]; a plain snapshot becomes rows through [CsvCodec.parse].
+   */
   private fun applyEntry(entry: HistoryEntry) {
     when (entry) {
-      is HistoryEntry.Table -> restore(entry.rows)
+      is HistoryEntry.Table -> {
+        replaceRows(entry.rows)
+        plainText = CsvCodec.write(entry.rows)
+        dirty = !sameAsSaved(entry.rows)
+      }
       is HistoryEntry.Plain -> {
+        val parsed = CsvCodec.parse(entry.text)
+        replaceRows(parsed)
         plainText = entry.text
-        lastPlainEditAt = 0L
-        dirty = !sameAsSaved(CsvCodec.parse(entry.text))
+        dirty = !sameAsSaved(parsed)
       }
     }
-  }
-
-  private fun restore(snapshot: List<List<String>>) {
-    replaceRows(snapshot)
+    plainValid = true
+    rowsStale = false
     lastEdited = null
-    dirty = !sameAsSaved(snapshot)
+    lastPlainEditAt = 0L
   }
 
   /** Compares cell by cell; the two lists always have the same rectangle shape. */
@@ -580,10 +592,11 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   // ---------------------------------------------------------------- plain mode
 
   /**
-   * Switches between the grid and the raw text editor. The document is the same: entering
-   * plain mode serializes the rows, and leaving it parses the text back. An unedited look
-   * at plain mode parks the table history and hands it back on return; the first text
-   * edit drops it, because table snapshots no longer describe the document.
+   * Switches between the grid and the raw text editor for the same document. Undo and redo
+   * are shared by both views and survive the switch: table edits push row snapshots, plain
+   * edits push text snapshots, and [applyEntry] replays either in either view. Switching
+   * only fixes up the view being opened: the raw text is regenerated from rows after a
+   * table edit, and rows are re-parsed from the text before the table shows them.
    */
   fun applyPlainMode(enabled: Boolean) {
     if (enabled == plainMode) return
@@ -591,30 +604,17 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     prefs.plainMode = enabled
     if (currentPath == null) return
     lastEdited = null
+    lastPlainEditAt = 0L
     if (enabled) {
-      plainText = CsvCodec.write(rows)
-      plainEdited = false
-      stashedUndo = undoStack.toList()
-      stashedRedo = redoStack.toList()
-      stashedUndoCells = undoCells
-      clearHistory()
-    } else {
-      if (plainEdited) {
-        replaceRows(CsvCodec.parse(plainText))
-        dirty = !sameAsSaved(snapshot())
-        clearHistory()
-      } else {
-        clearHistory()
-        undoStack.addAll(stashedUndo)
-        redoStack.addAll(stashedRedo)
-        undoCells = stashedUndoCells
-        publishHistory()
+      if (!plainValid) {
+        plainText = CsvCodec.write(rows)
+        plainValid = true
       }
-      stashedUndo = emptyList()
-      stashedRedo = emptyList()
-      stashedUndoCells = 0
-      plainText = ""
-      plainEdited = false
+    } else {
+      if (rowsStale) {
+        replaceRows(CsvCodec.parse(plainText))
+        rowsStale = false
+      }
     }
   }
 
@@ -622,16 +622,12 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   fun updatePlainText(text: String) {
     if (text == plainText) return
     val now = SystemClock.elapsedRealtime()
-    if (!plainEdited) {
-      stashedUndo = emptyList()
-      stashedRedo = emptyList()
-      stashedUndoCells = 0
-      plainEdited = true
-    }
     if (now - lastPlainEditAt > PLAIN_UNDO_WINDOW_MS) {
       pushUndo(HistoryEntry.Plain(plainText))
     }
     plainText = text
+    plainValid = true
+    rowsStale = true
     lastPlainEditAt = now
     dirty = true
   }

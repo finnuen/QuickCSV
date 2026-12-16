@@ -119,10 +119,14 @@ say so.
 - Plain mode is not a second document. While it is on, `plainText` is what Save, Save as
   and Share write, byte for byte; rows are rebuilt from it only for the table and for
   Print. Never serialize `rows` over `plainText` in plain mode.
-- Plain-mode undo holds text snapshots (one per typing burst, 900 ms window, 2M chars);
-  table undo holds row snapshots. An unedited visit to plain mode parks the table history
-  and hands it back on return; the first text edit drops it. Leaving plain mode with edits
-  re-parses the text into rows and clears the history. `plainMode` and `plainNoWrap` are
+- Undo and redo are one history across both views and must survive switching modes.
+  Table edits push row snapshots; plain edits push text snapshots (one per 900 ms typing
+  burst, 2M chars cap). `applyEntry` restores both representations — a table snapshot
+  becomes text via `CsvCodec.write`, a plain snapshot becomes rows via `CsvCodec.parse` —
+  so an undo made in either view shows the earlier state and a redo brings back the exact
+  text or rows. Switching modes only fixes up the view being opened: `applyPlainMode`
+  regenerates `plainText` when a table edit invalidated it (`plainValid`) and re-parses
+  `rows` when plain edits left them stale (`rowsStale`). `plainMode` and `plainNoWrap` are
   remembered in Prefs.
 - The legacy `BasicTextField` has no soft-wrap switch. Plain mode disables wrapping by
   laying the field out in a `horizontalScroll` with unbounded width (one line per hard

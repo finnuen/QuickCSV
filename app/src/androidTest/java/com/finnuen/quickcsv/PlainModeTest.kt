@@ -92,12 +92,48 @@ class PlainModeTest {
     assertEquals(1, vm.undoCount)
 
     vm.applyPlainMode(true)
-    assertEquals(0, vm.undoCount)
+    assertEquals(1, vm.undoCount)
+    assertEquals("changed,note\nAna,hello", vm.plainText)
     vm.applyPlainMode(false)
     assertEquals(1, vm.undoCount)
 
     vm.undo()
     assertEquals("name", vm.rows[0][0])
+  }
+
+  @Test
+  fun undoAndRedoCrossTheModeSwitch() {
+    vm.setCell(0, 0, "changed")
+    vm.applyPlainMode(true)
+    vm.updatePlainText("changed,note\nAna,bye")
+    assertEquals(2, vm.undoCount)
+
+    // Undo the plain edit: the table edit comes back, in the plain view.
+    vm.undo()
+    assertEquals("changed,note\nAna,hello", vm.plainText)
+    assertTrue(vm.dirty)
+    // Undo the table edit: back to what is on disk.
+    vm.undo()
+    assertEquals("name,note\nAna,hello", vm.plainText)
+    assertFalse(vm.dirty)
+    assertEquals(0, vm.undoCount)
+
+    // Redo both, still in the plain view.
+    vm.redo()
+    assertEquals("changed,note\nAna,hello", vm.plainText)
+    vm.redo()
+    assertEquals("changed,note\nAna,bye", vm.plainText)
+    assertEquals(2, vm.undoCount)
+
+    // Back to the table: the history is still there and undoes the plain edit first.
+    vm.applyPlainMode(false)
+    assertEquals("bye", vm.rows[1][1])
+    vm.undo()
+    assertEquals("hello", vm.rows[1][1])
+    assertEquals("changed", vm.rows[0][0])
+    vm.undo()
+    assertEquals("name", vm.rows[0][0])
+    assertFalse(vm.dirty)
   }
 
   @Test
