@@ -43,6 +43,18 @@ adb install -r app\build\outputs\apk\debug\app-debug.apk
 adb shell am start -n com.finnuen.quickcsv/.MainActivity
 ```
 
+**Install the build on the phone.** After `build.bat` produces
+`build\QuickCSV_v<version>.apk`, install it on the user's phone whenever it is attached:
+
+```
+adb -s 10DF8B00PF000R3 install -r build\QuickCSV_v<version>.apk
+```
+
+Use the release-signed APK from `build.bat`, not the debug APK: the phone carries the
+release build, so a debug APK is refused. `-r` keeps the user's files and settings; never
+uninstall to force an install. If the phone is not listed by `adb devices`, skip it and
+say so.
+
 ## Where things live
 
 | Path | What is in it |
