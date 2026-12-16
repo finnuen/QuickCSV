@@ -110,6 +110,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
   private var lastPlainEditAt = 0L
   private var openJob: Job? = null
 
+  /** The path [openJob] is reading, so removing that entry can cancel the pending open. */
+  private var openingPath: String? = null
+
   /** True when [plainText] is the document's exact raw text; false after a table edit. */
   private var plainValid = false
 
@@ -173,18 +176,22 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     if (path == currentPath && rows.isNotEmpty()) return
     // The last tap wins: a slow read must not replace a file the user picked after it.
     openJob?.cancel()
+    openingPath = path
     openJob = viewModelScope.launch {
       val outcome = withContext(Dispatchers.IO) {
         runCatching { CsvCodec.parse(CsvStore.read(File(path))) }
       }
+      if (openingPath != path) return@launch
       val parsed = outcome.getOrNull()
       if (parsed == null) {
+        openingPath = null
         AppLog.record(getApplication(), "Open failed: $path", outcome.exceptionOrNull())
         forget(path)
         send(UiEvent.Message("Could not open ${File(path).name}"))
         return@launch
       }
       loadDocument(parsed, path)
+      openingPath = null
     }
   }
 
@@ -280,6 +287,8 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
       if (path == currentPath) {
         closeCurrent()
         documents.firstOrNull()?.let { openFile(it.path) }
+      } else if (openingPath == path) {
+        cancelOpening()
       }
       send(UiEvent.Message("Deleted ${file.name}"))
     }
@@ -296,6 +305,9 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     if (path == currentPath) {
       closeCurrent()
       documents.firstOrNull()?.let { openFile(it.path) }
+    } else if (openingPath == path) {
+      // Do not let a read still in flight put the removed entry back in the list.
+      cancelOpening()
     }
     send(UiEvent.Message("Removed $name from the list"))
   }
@@ -305,13 +317,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     val hadFiles = documents.isNotEmpty()
     documents = emptyList()
     persistDocuments()
-    if (currentPath != null) closeCurrent()
+    closeCurrent()
     if (hadFiles) send(UiEvent.Message("List cleared"))
   }
 
   /** Drops the open document's state; the file on disk and its column widths are kept. */
   private fun closeCurrent() {
-    val path = currentPath
+    cancelOpening()
     currentPath = null
     rows.clear()
     columnWidths.clear()
@@ -320,7 +332,13 @@ class EditorViewModel(app: Application) : AndroidViewModel(app) {
     rowsStale = false
     dirty = false
     clearHistory()
-    if (path != null && prefs.lastPath == path) prefs.lastPath = null
+    prefs.lastPath = null
+  }
+
+  private fun cancelOpening() {
+    openJob?.cancel()
+    openJob = null
+    openingPath = null
   }
 
   fun renameFile(path: String, rawName: String) {

@@ -70,7 +70,7 @@ say so.
 | `ui/PlainEditor.kt` | The raw-text editor for plain mode: line-number gutter, wrap switch, monospace, autocorrect off |
 | `ui/Sidebar.kt` | The drawer: Open file, Create new, the file list and its per-file menu |
 | `ui/Dialogs.kt` | Name, confirm, remove-list warning, theme, unsaved-changes, about and update dialogs |
-| `ui/Theme.kt` | `ThemeMode` and the green light/dark Material 3 schemes |
+| `ui/Theme.kt` | `ThemeMode` and the light/dark emerald Material 3 colour schemes |
 | `print/CsvPrintAdapter.kt` | PDF layout for the system print dialog |
 | `util/DocumentActions.kt` | Share, print, open-in-file-manager, open URL |
 | `util/AppLog.kt` | The failure log: logcat tag `QuickCSV` and the `quickcsv.log` file |

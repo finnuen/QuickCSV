@@ -93,8 +93,8 @@ fun ConfirmDialog(
 }
 
 /**
- * Warns that removing files from the list discards unsaved changes. Lists the files
- * that have unsaved edits; removing from the list never deletes anything on disk.
+ * Confirms removing files from the sidebar list. Lists the files with unsaved edits,
+ * if any; removing from the list never deletes anything on disk.
  */
 @Composable
 fun RemoveListWarningDialog(
